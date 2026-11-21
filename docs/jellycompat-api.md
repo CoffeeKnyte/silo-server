@@ -137,6 +137,20 @@ stored only in the Jellyfin configuration and is not written to
 `ui.library_order`, so once a Jellyfin client saves it, a later reorder in a
 Silo app moves only the views it doesn't list.
 
+`/UserViews` also lists each admin collection or custom-filter row on Home as a
+`CollectionFolder` view after the libraries, so clients that build Home from
+"Latest in" rails show the row. The view follows the profile's native Home:
+a row the profile hid, one whose libraries the viewer cannot see, and a
+web-only hero banner are left out, a renamed row keeps its new title, and the
+row's configured media scope sets `CollectionType` (`movies`, `tvshows`, or
+`mixed`). Book rows and rows a profile built itself are not listed.
+`GET /Items/{id}` answers the view. `/Items/Latest?ParentId={view}` returns the
+row's items, at most its item limit and 100, with Latest's `IsPlayed`,
+`HidePlayedInLatest`, item-type and `MaxOfficialRating` filters applied before
+`Limit`. `/Items?ParentId={view}` always returns an empty page: a row is a rail,
+not a library to browse. The views are not media folders, so
+`/Library/MediaFolders` leaves them out.
+
 `SubtitleMode` sets both `playback.subtitle_mode` and
 `playback.show_forced_subtitles`, so it reads back unchanged and native clients
 behave the same way:

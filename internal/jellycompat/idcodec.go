@@ -30,6 +30,8 @@ const (
 	EncodedIDImageProxy  EncodedIDType = 9
 	EncodedIDCollection  EncodedIDType = 10
 	EncodedIDThemeSong   EncodedIDType = 11
+	// EncodedIDSection names a Home hub section view (handlers_sections.go).
+	EncodedIDSection EncodedIDType = 12
 )
 
 var (
@@ -42,6 +44,7 @@ var (
 		EncodedIDStudio:      uuid.MustParse("23712982-b769-592d-9360-b4d3f39654db"),
 		EncodedIDPerson:      uuid.MustParse("a4e7c1d6-3b8f-5a2e-9c01-7d6f4e8b2a13"),
 		EncodedIDCollection:  uuid.MustParse("7f3c2a91-5b64-5c1d-8e07-9a2f4d6b1c35"),
+		EncodedIDSection:     uuid.MustParse("b2d4f6a8-1c3e-5079-9a2b-4c6d8e0f1a3b"),
 	}
 )
 

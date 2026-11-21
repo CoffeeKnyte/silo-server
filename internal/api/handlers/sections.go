@@ -476,7 +476,7 @@ func (h *SectionHandler) loadProfileSectionOverrides(ctx context.Context, userID
 		slog.ErrorContext(ctx, "loading profile section overrides", "component", "api", "scope", scope, "error", err)
 		return nil, err
 	}
-	return toSectionOverrides(overrides), nil
+	return sections.ProfileOverridesFromStore(overrides), nil
 }
 
 func (h *SectionHandler) loadResolvedHomeSections(ctx context.Context) ([]sections.ResolvedSection, []int, catalog.AccessFilter, string, error) {
@@ -500,8 +500,6 @@ func (h *SectionHandler) loadResolvedHomeSections(ctx context.Context) ([]sectio
 	if err != nil {
 		return nil, nil, catalog.AccessFilter{}, profileID, err
 	}
-
-	resolved := sections.Resolve(adminSections, overrides)
 
 	var libraryIDs []int
 	accessFilter := catalog.AccessFilter{}
@@ -535,7 +533,9 @@ func (h *SectionHandler) loadResolvedHomeSections(ctx context.Context) ([]sectio
 		}
 	}
 
-	resolved = filterResolvedSectionsByAccess(resolved, accessFilter)
+	// The Jellyfin-compatible hub views resolve the same rows through
+	// sections.VisibleSections, so the two surfaces agree on what is hidden.
+	resolved := sections.VisibleSections(adminSections, overrides, accessFilter)
 
 	return resolved, libraryIDs, accessFilter, profileID, nil
 }
@@ -1058,36 +1058,12 @@ func (h *SectionHandler) resolveProfileSectionSettings(ctx context.Context, user
 				libStr = strconv.Itoa(*libraryID)
 			}
 			userOverrides, _ := store.ListSectionOverrides(ctx, profileID, scope, libStr)
-			overrides = toSectionOverrides(userOverrides)
+			overrides = sections.ProfileOverridesFromStore(userOverrides)
 		}
 	}
 
 	resolved := sections.ResolveForSettings(adminSections, overrides)
-	return filterResolvedSectionsByAccess(resolved, filter), nil
-}
-
-func filterResolvedSectionsByAccess(resolved []sections.ResolvedSection, filter catalog.AccessFilter) []sections.ResolvedSection {
-	if filter.AllowedLibraryIDs == nil && len(filter.DisabledLibraryIDs) == 0 {
-		return resolved
-	}
-
-	out := resolved[:0]
-	for _, section := range resolved {
-		if sectionAllowedByAccess(section, filter) {
-			out = append(out, section)
-		}
-	}
-	return out
-}
-
-func sectionAllowedByAccess(section sections.ResolvedSection, filter catalog.AccessFilter) bool {
-	configLibraryIDs := sections.ParseConfigFilters(section.Config).LibraryIDs()
-	if len(configLibraryIDs) == 0 {
-		return true
-	}
-
-	_, none := filter.LibraryScope(configLibraryIDs)
-	return !none
+	return sections.FilterByAccess(resolved, filter), nil
 }
 
 // applyDiversityFilter removes items from sections whose recipe has
@@ -1948,45 +1924,6 @@ func injectNextUpSection(resolved []sections.ResolvedSection) []sections.Resolve
 
 	// If no resume row is found, prepend.
 	return append([]sections.ResolvedSection{nextUp}, resolved...)
-}
-
-func toSectionOverrides(storeOverrides []userstore.SectionOverride) []sections.ProfileSectionOverride {
-	result := make([]sections.ProfileSectionOverride, len(storeOverrides))
-	for i, o := range storeOverrides {
-		var cfg json.RawMessage
-		if o.Config != "" {
-			cfg = json.RawMessage(o.Config)
-		}
-		var userCfg json.RawMessage
-		if o.UserConfig != "" {
-			userCfg = json.RawMessage(o.UserConfig)
-		}
-		result[i] = sections.ProfileSectionOverride{
-			ID:          o.ID,
-			ProfileID:   o.ProfileID,
-			Scope:       o.Scope,
-			LibraryID:   o.LibraryID,
-			SectionID:   o.SectionID,
-			Position:    o.Position,
-			Hidden:      o.Hidden,
-			Removed:     o.Removed,
-			SectionType: sections.SectionType(o.SectionType),
-			Title:       o.Title,
-			Featured:    o.Featured,
-			ItemLimit:   o.ItemLimit,
-			Config:      cfg,
-			CreatedAt:   o.CreatedAt,
-			UpdatedAt:   o.UpdatedAt,
-			// User-added recipe fields. Without these the resolver sees
-			// SectionType="" / IsUserAdded=false on every load and silently
-			// drops profile-built sections.
-			IsUserAdded:     o.IsUserAdded,
-			UserSectionType: sections.SectionType(o.UserSectionType),
-			UserConfig:      userCfg,
-			UserTitle:       o.UserTitle,
-		}
-	}
-	return result
 }
 
 // Only the shared PostgreSQL provider stores every account's overrides in the

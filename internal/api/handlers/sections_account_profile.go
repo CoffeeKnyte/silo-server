@@ -224,7 +224,7 @@ func (h *SectionHandler) localizePreviewItems(ctx context.Context, items []*mode
 // access filter is filter: the rule getProfileSectionSettings and the Home
 // feed drop rows by.
 func SectionVisibleUnder(section sections.ResolvedSection, filter catalog.AccessFilter) bool {
-	return sectionAllowedByAccess(section, filter)
+	return sections.AllowedByAccess(section, filter)
 }
 
 // ResetAccountProfileOverrides is ResetProfileOverrides for a profile of any

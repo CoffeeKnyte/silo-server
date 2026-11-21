@@ -120,7 +120,8 @@ func NewRouter(deps Dependencies) chi.Router {
 	itemsHandler.recommender = deps.Recommender
 	if deps.DB != nil {
 		itemsHandler.themeSongs = themesongs.NewRepository(deps.DB)
-		itemsHandler.collections = catalog.NewLibraryCollectionRepository(deps.DB)
+		libraryCollections := catalog.NewLibraryCollectionRepository(deps.DB)
+		itemsHandler.collections = libraryCollections
 		itemsHandler.collectionPosters = deps.CollectionPosters
 		// Smart (live-query) collections derive membership at read time, so the
 		// BoxSet children path needs a query executor to resolve them.
@@ -133,15 +134,18 @@ func NewRouter(deps Dependencies) chi.Router {
 				WithUserStoreProvider(deps.UserStoreProvider).
 				WithRatingSources(deps.RatingSources)
 		}
-		// Continue Watching (Resume) fast path: serve via the capped native
-		// continue-watching fetcher instead of an unbounded progress scan. This is
-		// the section subsystem's read-time fetcher only — no hub-section/virtual-
-		// library exposure is wired here. The continue-watching path needs only
-		// StoreProvider (progress); CollectionRepo/NextUpRepo are deliberately
-		// left unset as they serve other section types.
+		// The section fetcher serves the Continue Watching (Resume) fast path
+		// through the capped native continue-watching fetcher instead of an
+		// unbounded progress scan, and the Latest rails of the hub section
+		// views (Home's collection and custom-filter rows). StoreProvider
+		// supplies progress and personal collections; CollectionRepo resolves
+		// library collection rows. NextUpRepo stays unset: no compat path
+		// fetches a Next Up row through it.
+		itemsHandler.sectionLister = sections.NewRepository(deps.DB)
 		sf := sections.NewFetcher(deps.DB)
 		sf.StoreProvider = deps.UserStoreProvider
 		sf.AdminDefaults = deps.AdminDefaults
+		sf.CollectionRepo = libraryCollections
 		itemsHandler.sectionsFetcher = sf
 	}
 	itemsHandler.libraryArtwork = deps.LibraryArtwork

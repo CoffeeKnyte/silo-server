@@ -152,8 +152,7 @@ func (h *SectionHandler) GetAccountProfileSectionBaseline(ctx context.Context, q
 // active admin sections: the visible rows under accessFilter, and the token
 // ids of the rows tokenFilter allows.
 func profileSectionBaselineOf(storedAll, active []*sections.PageSection, accessFilter, tokenFilter catalog.AccessFilter) ProfileSectionBaseline {
-	resolved := sections.Resolve(active, nil)
-	visible := filterResolvedSectionsByAccess(resolved, accessFilter)
+	visible := sections.VisibleSections(active, nil, accessFilter)
 	if visible == nil {
 		visible = []sections.ResolvedSection{}
 	}
@@ -190,7 +189,7 @@ func allowedLibrariesFilterOf(filter catalog.AccessFilter, hidden []int) catalog
 func allowedPageSections(rows []*sections.PageSection, filter catalog.AccessFilter) []*sections.PageSection {
 	out := make([]*sections.PageSection, 0, len(rows))
 	for _, s := range rows {
-		if s != nil && sectionAllowedByAccess(sections.ResolvedSection{Config: s.Config}, filter) {
+		if s != nil && sections.AllowedByAccess(sections.ResolvedSection{Config: s.Config}, filter) {
 			out = append(out, s)
 		}
 	}

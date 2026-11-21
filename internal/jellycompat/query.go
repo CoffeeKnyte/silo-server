@@ -23,6 +23,7 @@ type itemsQuery struct {
 	parentItemID           string
 	parentSeasonID         string
 	parentCollectionID     string
+	parentSectionID        string // the Home hub section view a ParentId names; see handlers_sections.go
 	specificIDs            []string
 	specificCollectionIDs  []string
 	itemTypes              []string
@@ -57,7 +58,7 @@ type itemsQuery struct {
 	subtitleLanguages      []string
 	hasRootFilter          bool // a Jellyfin 12 HasFilters parameter was sent; see jellyfinRootFilterParams
 	unmatchedIDFilter      bool // GenreIds, PersonIds, or StudioIds was sent but no value names a genre, person, or studio
-	unmatchedItemIDs       bool // Ids was sent but no value names an item, collection, season, library view, or the Collections view
+	unmatchedItemIDs       bool // Ids was sent but no value names an item, collection, season, library view, hub section view, or the Collections view
 	mediaTypes             []string
 	mediaTypesSet          map[string]bool
 	mediaTypesExplicit     bool
@@ -123,6 +124,8 @@ func parseItemsQuery(r *http.Request, codec *ResourceIDCodec) itemsQuery {
 			result.parentLibraryID = int(libraryID)
 		} else if collectionID, collErr := codec.DecodeStringID(EncodedIDCollection, parentID); collErr == nil && collectionID != "" {
 			result.parentCollectionID = collectionID
+		} else if sectionID, sectionErr := codec.DecodeStringID(EncodedIDSection, parentID); sectionErr == nil && sectionID != "" {
+			result.parentSectionID = sectionID
 		} else if seasonID, seasonErr := codec.DecodeStringID(EncodedIDSeason, parentID); seasonErr == nil && seasonID != "" {
 			// A season ParentId means "list this season's episodes". The codec's
 			// kind tagging already keeps Season and Item IDs distinct; decoding
@@ -141,9 +144,9 @@ func parseItemsQuery(r *http.Request, codec *ResourceIDCodec) itemsQuery {
 				result.specificIDs = append(result.specificIDs, decoded)
 			} else if collectionID, collErr := codec.DecodeStringID(EncodedIDCollection, raw); collErr == nil && collectionID != "" {
 				result.specificCollectionIDs = append(result.specificCollectionIDs, collectionID)
-			} else if _, libErr := codec.DecodeIntID(EncodedIDLibrary, raw); libErr == nil || isCollectionsViewID(raw) {
-				// A library or Collections view ID is routed as it was
-				// before unmatched Ids returned empty.
+			} else if _, libErr := codec.DecodeIntID(EncodedIDLibrary, raw); libErr == nil || isCollectionsViewID(raw) || isSectionViewID(codec, raw) {
+				// A library, Collections view, or hub section view ID keeps
+				// the request's normal routing rather than matching nothing.
 				keepsRouting = true
 			} else if seasonID, seasonErr := codec.DecodeStringID(EncodedIDSeason, raw); seasonErr == nil && seasonID != "" {
 				// The Ids filter does not serve season IDs, so a request

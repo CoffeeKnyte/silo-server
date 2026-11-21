@@ -79,9 +79,12 @@ type ItemsHandler struct {
 	MarkerPopulation MarkerPopulationService
 	// sectionsFetcher is optional; when set, the Continue Watching (Resume) path
 	// is served through the capped native continue-watching fetcher instead of an
-	// unbounded progress scan. It is the section subsystem's read-time fetcher and
-	// is independent of any virtual-library/hub-section exposure.
+	// unbounded progress scan, and it fetches the Latest rail of a hub section
+	// view.
 	sectionsFetcher *sections.Fetcher
+	// sectionLister is optional; when set, Home's collection and custom-filter
+	// rows appear as hub section views (handlers_sections.go).
+	sectionLister hubSectionLister
 	// realtimeMonitoring reads the live server-wide
 	// scanner.realtime_monitoring switch. Nil counts as on, the default.
 	realtimeMonitoring func() bool
@@ -172,16 +175,18 @@ func (h *ItemsHandler) userViews(ctx context.Context, session *Session) ([]baseI
 		return nil, err
 	}
 
-	items := make([]baseItemDTO, 0, len(libraries)+1)
+	hubViews := h.hubSectionViews(ctx, session)
+	items := make([]baseItemDTO, 0, len(libraries)+1+len(hubViews))
 	if h.collectionsViewVisible(ctx, libraries) {
 		items = append(items, h.collectionsView())
 	}
 	var order userViewOrder
-	if len(libraries)+len(items) > 1 {
+	if len(libraries)+len(items)+len(hubViews) > 1 {
 		order = h.loadUserViewOrder(ctx, session)
 		sortByPreferredOrder(libraries, order.libraryOrder, func(library upstreamUserLibrary) string { return strconv.Itoa(library.ID) })
 	}
 	items = append(items, h.libraryViews(libraries)...)
+	items = append(items, hubViews...)
 	sortByPreferredOrder(items, order.orderedViews, func(item baseItemDTO) string { return item.ID })
 	return items, nil
 }
@@ -214,6 +219,13 @@ func (h *ItemsHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 		// matches nothing, rather than falling back to an unfiltered browse
 		// or the Collections view's BoxSet list.
 		writeJSONWithETag(w, r, emptyQueryResult(query.startIndex))
+		return
+	}
+
+	// A hub section view is only a Latest rail; browsing it is empty on
+	// purpose (see handlers_sections.go).
+	if query.parentSectionID != "" {
+		writeJSON(w, http.StatusOK, emptyQueryResult(query.startIndex))
 		return
 	}
 
@@ -384,6 +396,10 @@ func (h *ItemsHandler) HandleItem(w http.ResponseWriter, r *http.Request) {
 	// its children, so resolve it before the codec decode attempts.
 	if isCollectionsViewID(rawID) {
 		writeJSONWithETag(w, r, h.collectionsView())
+		return
+	}
+	if sectionID, err := h.codec.DecodeStringID(EncodedIDSection, rawID); err == nil {
+		h.handleHubSectionItem(w, r, session, sectionID)
 		return
 	}
 
@@ -1512,6 +1528,11 @@ func (h *ItemsHandler) HandleLatest(w http.ResponseWriter, r *http.Request) {
 	// IsPlayed; Jellyfin Web's home Latest rows never send it.
 	if query.isPlayed == nil && h.hidePlayedInLatest(r.Context(), session) {
 		query.isPlayed = new(false)
+	}
+
+	if query.parentSectionID != "" {
+		h.handleHubSectionLatest(w, r, session, query)
+		return
 	}
 
 	// Jellyfin's /Items/Latest auto-infers item types from the parent
