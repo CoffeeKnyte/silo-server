@@ -2098,7 +2098,7 @@ func (h *PlaybackHandler) planStartV3(r *http.Request, p planningV3, req playbac
 	result, toneMapCapabilityErr := h.planPlaybackWithCapabilitiesV3(ctx, input)
 	planned := alternateCandidateV3{file: effectiveFile, request: req, audioIndex: audioIndex, result: result, toneMapErr: toneMapCapabilityErr}
 	var warnings []playback.DegradationWarningV3
-	if req.AllowsAlternateVersions() && result.AnotherVersionMayPlay() {
+	fallback := func() alternateFallbackV3 {
 		accessFilter := requestAccessFilter(r)
 		alternates, alternateErr := h.findAlternateFiles(ctx, alternateBase, accessFilter)
 		switch {
@@ -2109,15 +2109,18 @@ func (h *PlaybackHandler) planStartV3(r *http.Request, p planningV3, req playbac
 				return candidate == nil || candidate.PresentationPartIndex != alternateBase.PresentationPartIndex
 			})
 		}
-		var subtitleDegraded, subtitleNotShown bool
-		planned, subtitleDegraded, subtitleNotShown = h.planAlternateVersionV3(ctx, alternateFallbackV3{
+		return alternateFallbackV3{
 			planning: p, accessFilter: accessFilter, alternates: alternates,
 			mapTracks: func(candidate *models.MediaFile, candidateReq *playback.StartRequestV3) (int, bool, error) {
 				candidateAudioIndex := remapAudioIndexV3(alternateBase, candidate, audioIndex)
 				subtitleDropped, err := h.remapSubtitleSelectionV3(ctx, requestedFile, candidate, candidateReq)
 				return candidateAudioIndex, subtitleDropped, err
 			},
-		}, planned)
+		}
+	}
+	if req.AllowsAlternateVersions() && result.AnotherVersionMayPlay() {
+		var subtitleDegraded, subtitleNotShown bool
+		planned, subtitleDegraded, subtitleNotShown = h.planAlternateVersionV3(ctx, fallback(), planned)
 		switch {
 		case subtitleNotShown:
 			warnings = append(warnings, playback.SubtitleNotShownWarningV3())
@@ -2128,6 +2131,12 @@ func (h *PlaybackHandler) planStartV3(r *http.Request, p planningV3, req playbac
 	if planned.result.Terminal != nil {
 		if fallback := h.planWithoutLowerVersionV3(ctx, input); fallback != nil {
 			return *fallback, nil
+		}
+	}
+	if req.AllowsAlternateVersions() {
+		if substituted := h.planVersionWithoutEncodeV3(ctx, fallback, planned); substituted.file != planned.file {
+			// The subtitle warnings above described the version left behind.
+			planned, warnings = substituted, nil
 		}
 	}
 	return planned, warnings
@@ -6115,6 +6124,15 @@ func (h *PlaybackHandler) planReplanV3(r *http.Request, p replanPlanningV3, star
 	if start.AllowsAlternateVersions() && result.AnotherVersionMayPlay() && replanAllowsAlternateFileV3(p.operation) {
 		planned.alternateCandidateV3, planned.subtitleDegraded, planned.subtitleNotShown = h.planReplanAlternateV3(r, p, planned.alternateCandidateV3)
 	}
+	// An output change would otherwise undo a start that avoided a re-encode,
+	// and a track change can be the thing that needs one.
+	if start.AllowsAlternateVersions() && replanAllowsAlternateFileV3(p.operation) {
+		playing := planned.alternateCandidateV3
+		if substituted := h.planVersionWithoutEncodeV3(r.Context(), func() alternateFallbackV3 { return h.replanAlternateFallbackV3(r, p, playing) }, playing); substituted.file != playing.file {
+			// The subtitle flags above described the version left behind.
+			planned.alternateCandidateV3, planned.subtitleDegraded, planned.subtitleNotShown = substituted, false, false
+		}
+	}
 	return planned, nil
 }
 
@@ -6123,6 +6141,20 @@ func (h *PlaybackHandler) planReplanV3(r *http.Request, p replanPlanningV3, star
 // (planAlternateVersionV3). When none plays, planned's file is planned once
 // more as though the item had no lower version.
 func (h *PlaybackHandler) planReplanAlternateV3(r *http.Request, p replanPlanningV3, planned alternateCandidateV3) (chosen alternateCandidateV3, subtitleDegraded, subtitleNotShown bool) {
+	ctx := r.Context()
+	chosen, subtitleDegraded, subtitleNotShown = h.planAlternateVersionV3(ctx, h.replanAlternateFallbackV3(r, p, planned), planned)
+	if chosen.result.Terminal != nil {
+		if fallback := h.planWithoutLowerVersionV3(ctx, h.plannerInputV3(ctx, p.planningV3, planned.request, planned.file, planned.audioIndex)); fallback != nil {
+			return *fallback, false, false
+		}
+	}
+	return chosen, subtitleDegraded, subtitleNotShown
+}
+
+// replanAlternateFallbackV3 is how a replan looks for another version of the
+// item than planned's: the requested edition's siblings, with the viewer's
+// tracks moved from the playing file or onto the desired ones.
+func (h *PlaybackHandler) replanAlternateFallbackV3(r *http.Request, p replanPlanningV3, planned alternateCandidateV3) alternateFallbackV3 {
 	ctx := r.Context()
 	accessFilter := requestAccessFilter(r)
 	alternates, alternateErr := h.findAlternateFiles(ctx, p.requestedFile, accessFilter)
@@ -6139,7 +6171,7 @@ func (h *PlaybackHandler) planReplanAlternateV3(r *http.Request, p replanPlannin
 	alternates = slices.DeleteFunc(slices.Clone(alternates), func(alternate *models.MediaFile) bool {
 		return alternate.ID == planned.file.ID
 	})
-	chosen, subtitleDegraded, subtitleNotShown = h.planAlternateVersionV3(ctx, alternateFallbackV3{
+	return alternateFallbackV3{
 		planning: p.planningV3, accessFilter: accessFilter, alternates: alternates,
 		mapTracks: func(candidate *models.MediaFile, candidateStart *playback.StartRequestV3) (int, bool, error) {
 			var candidateAudioIndex int
@@ -6159,13 +6191,7 @@ func (h *PlaybackHandler) planReplanAlternateV3(r *http.Request, p replanPlannin
 		},
 		selectionUnavailableMessage: "The selected subtitle track is unavailable in the fallback media version.",
 		requestedEdition:            p.requestedFile,
-	}, planned)
-	if chosen.result.Terminal != nil {
-		if fallback := h.planWithoutLowerVersionV3(ctx, h.plannerInputV3(ctx, p.planningV3, planned.request, planned.file, planned.audioIndex)); fallback != nil {
-			return *fallback, false, false
-		}
 	}
-	return chosen, subtitleDegraded, subtitleNotShown
 }
 
 // reuseActiveTransportV3 keeps the active transport for a replan that changes

@@ -2603,9 +2603,6 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 	playSessionID := h.codec.EncodeStringID(EncodedIDPlaySession, uuidNewString())
 	savedSubtitleMode := savedCompatSubtitleMode(r.Context(), h.storeProvider, session)
 	subtitleMode := compatJellyfinSubtitleMode(detail.SubtitleMode, detail.SubtitleModeSet, detail.ShowForcedSubtitles, savedSubtitleMode)
-	sources := make([]PlaybackMediaSource, 0, len(detail.Versions))
-	sourceDTOs := make([]mediaSourceDTO, 0, len(detail.Versions))
-	warmSubtitles := make([]bool, 0, len(detail.Versions))
 	attachmentContext, cancelAttachmentProbe := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancelAttachmentProbe()
 
@@ -2638,20 +2635,23 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 			req.MediaSourceID = pathMediaSourceID
 		}
 	}
+	subtitleBase := compatSubtitleBaseVersion(h.codec, detail.Versions, req.MediaSourceID)
 	unreadableSkipped := false
 	// The bitrate-cap check below finishes each version again without the cap,
 	// with the downloaded subtitles this loop looked up.
 	downloadedByFile := make(map[int][]subtitles.DownloadedSubtitle, len(detail.Versions))
-	for _, version := range detail.Versions {
-		source := h.buildPlaybackSource(routeItemID, playSessionID, version, profile, req, allow4KTranscode, allowHEVCEncoding)
-		if req.MediaSourceID != "" && !mediaSourceIDsEqual(source.ID, req.MediaSourceID) {
-			continue
+	// negotiate builds one version's source and DTO.
+	negotiate := func(version catalog.FileVersion) (*compatNegotiatedSource, *compatNegotiationError) {
+		versionReq := req
+		if index, ok := req.AudioStreamIndex.get(); ok {
+			versionReq.AudioStreamIndex = compatIntValueOf(compatAudioIndexForVersion(subtitleBase, version, index))
 		}
+		source := h.buildPlaybackSource(routeItemID, playSessionID, version, profile, versionReq, allow4KTranscode, allowHEVCEncoding)
 		// The native planner refuses a file ffprobe rejected (#1810); offering
 		// it here would hand the client a source that fails in its player.
 		if version.Unreadable {
 			unreadableSkipped = true
-			continue
+			return nil, nil
 		}
 		source = h.applyCompatDVStrip(r.Context(), routeItemID, playSessionID, source, profile, req, allow4KTranscode)
 
@@ -2683,14 +2683,13 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		source.DefaultSubtitleStreamIndex = compatDetailSubtitleStreamIndex(detail, source.Version, downloaded, savedSubtitleMode, effectiveCompatAudioStreamIndex(source))
 		var requestedSubtitleIndex *int
 		if index, ok := req.SubtitleStreamIndex.get(); ok {
-			requestedSubtitleIndex = intPtr(index)
+			requestedSubtitleIndex = compatSubtitleIndexForVersion(subtitleBase, version, index)
 		}
 		source.SelectedSubtitleStreamIndex = resolveSelectedSubtitleStreamIndex(source.Version, len(downloaded), downloadedKnown, requestedSubtitleIndex, source.DefaultSubtitleStreamIndex)
 		if selected := effectiveCompatSubtitleStreamIndex(source); !downloadedKnown && len(profile.SubtitleProfiles) > 0 && selected != nil && *selected >= nextDownloadedSubtitleIndex(source.Version) {
 			// Explicit delivery constraints require the selected subtitle's format.
 			// A failed lookup cannot establish either compatibility or incompatibility.
-			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "Subtitle metadata is temporarily unavailable")
-			return
+			return nil, &compatNegotiationError{http.StatusServiceUnavailable, "Subtitle metadata is temporarily unavailable"}
 		}
 		source.HLSRemuxMPEGTS = compatWebOSDVMPEGTS(r.UserAgent(), source) || compatRokuMPEGTS(r.UserAgent(), profile, source) ||
 			source.hlsRemuxInTS && compatHLSCopiesVideo(source) && !source.DVStripToHDR10
@@ -2705,8 +2704,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 				toneMapPolicy, policyErr = h.toneMapPolicyResult(r.Context())
 				if policyErr != nil {
 					if !source.SupportsDirectPlay && !source.SupportsDirectStream && !source.progressiveRemuxFallback {
-						writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "Tone-map policy is temporarily unavailable")
-						return
+						return nil, &compatNegotiationError{http.StatusServiceUnavailable, "Tone-map policy is temporarily unavailable"}
 					}
 					toneMapPolicy = tonemap.PolicyNone
 				}
@@ -2723,8 +2721,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 				resolution := tonemap.ResolveSource(metadata)
 				if resolution.Kind != "" && toneMapCapabilities.PreferredMode(toneMapPolicy, resolution.Kind) == "" &&
 					!source.SupportsDirectPlay && !source.SupportsDirectStream && !source.progressiveRemuxFallback {
-					writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "Tone-map capability discovery is temporarily unavailable")
-					return
+					return nil, &compatNegotiationError{http.StatusServiceUnavailable, "Tone-map capability discovery is temporarily unavailable"}
 				}
 			}
 			source = applyCompatToneMapAvailabilityWithPolicy(source, toneMapCapabilities, toneMapPolicy)
@@ -2749,7 +2746,6 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		// The client gets, and the play records, a per-play ETag that a
 		// static stream can present as its credential (PlaybackSessionAuth).
 		source.ETag = compatPlayTag(playSessionID, source.ETag)
-		sources = append(sources, source)
 		dto := h.mediaSourceDTO(routeItemID, playSessionID, source)
 		// Jellyfin Web stops retrying a failed stream with copy refused once the
 		// stream URL names both refusals; append them the way Jellyfin does.
@@ -2761,8 +2757,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 				dto.TranscodingURL += "&allowAudioStreamCopy=false"
 			}
 		}
-		warmSubtitles = append(warmSubtitles, compatWarmsTextSubtitles(subtitleMode, dto.MediaStreams))
-		dto.MediaAttachments = h.mediaAttachments(attachmentContext, routeItemID, playSessionID, source)
+		warmSubtitle := compatWarmsTextSubtitles(subtitleMode, dto.MediaStreams)
 
 		// Append downloaded subtitles to the media streams, honoring the selection.
 		if len(downloaded) > 0 {
@@ -2796,7 +2791,62 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 				})
 			}
 		}
-		sourceDTOs = append(sourceDTOs, dto)
+		return &compatNegotiatedSource{source: source, dto: dto, warmSubtitle: warmSubtitle, version: version, downloaded: downloaded}, nil
+	}
+
+	negotiated := make([]compatNegotiatedSource, 0, len(detail.Versions))
+	pinned := req.MediaSourceID != ""
+	for _, version := range detail.Versions {
+		if pinned && !mediaSourceIDsEqual(h.codec.EncodeIntID(EncodedIDMediaSource, int64(version.FileID)), req.MediaSourceID) {
+			continue
+		}
+		entry, negotiationErr := negotiate(version)
+		if negotiationErr != nil {
+			writeError(w, negotiationErr.status, "PlaybackUnavailable", negotiationErr.message)
+			return
+		}
+		if entry != nil {
+			negotiated = append(negotiated, *entry)
+		}
+	}
+	// A pinned client sees only its version until that version would re-encode.
+	// Many clients pin by default, so the pin is no reason to re-encode when a
+	// cheaper version exists. A sibling that fails to negotiate is left out: it
+	// was only ever an alternative.
+	if pinned && len(negotiated) == 1 && compatSourceEncodes(negotiated[0].source) {
+		tries := 0
+		for _, version := range detail.Versions {
+			if version.FileID == negotiated[0].version.FileID || version.PresentationPartIndex != negotiated[0].version.PresentationPartIndex {
+				continue
+			}
+			if tries == playback.MaxVersionTriesWithoutEncode {
+				break
+			}
+			tries++
+			if entry, negotiationErr := negotiate(version); entry != nil && negotiationErr == nil {
+				negotiated = append(negotiated, *entry)
+			}
+		}
+	}
+	negotiated = compatPreferVersionWithoutEncode(r.Context(), negotiated)
+	if pinned && len(negotiated) > 1 {
+		// A sibling negotiated above stays only as the fallback's winner. The
+		// pinned version stays behind it for a client that finds its source by id.
+		winner := negotiated[0].version.FileID
+		negotiated = slices.DeleteFunc(negotiated, func(entry compatNegotiatedSource) bool {
+			return entry.version.FileID != winner && !mediaSourceIDsEqual(entry.source.ID, req.MediaSourceID)
+		})
+	}
+	sources := make([]PlaybackMediaSource, 0, len(negotiated))
+	sourceDTOs := make([]mediaSourceDTO, 0, len(negotiated))
+	warmSubtitles := make([]bool, 0, len(negotiated))
+	for _, entry := range negotiated {
+		// Probed only for the versions listed, so a sibling tried and dropped
+		// above cannot spend the probe budget the listed ones need.
+		entry.dto.MediaAttachments = h.mediaAttachments(attachmentContext, routeItemID, playSessionID, entry.source)
+		sources = append(sources, entry.source)
+		sourceDTOs = append(sourceDTOs, entry.dto)
+		warmSubtitles = append(warmSubtitles, entry.warmSubtitle)
 	}
 
 	if len(sourceDTOs) == 0 {
