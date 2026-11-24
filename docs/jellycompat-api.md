@@ -609,6 +609,16 @@ transcode; if none is available, PlaybackInfo returns `PlaybackUnavailable`.
 Static direct-play requests without PlaybackInfo cannot transcode an over-limit
 source and receive `PlaybackUnavailable` instead. Negotiated limits are kept
 with the playback session, so policy edits affect only new sessions.
+
+The native direct-play floor applies here too. An 8-bit H.264 or an HEVC source
+whose known whole-file bitrate is at most 12,000 kbps is never re-encoded only to meet
+a bitrate ceiling: the request's `MaxStreamingBitrate`, the DeviceProfile's
+`MaxStreamingBitrate`, and the server limit do not count as over-limit for it,
+so its direct play, direct stream, and HLS copy routes (including the remux that
+converts only the audio, even under a server limit) stay available. When a
+video encode is required for another reason, it still targets the ceiling.
+Unknown bitrates, 10-bit or unknown-depth H.264, and other codecs do not
+qualify.
 Query `StartTimeTicks` is honored. Remux-only URLs use `static=false`.
 
 PlaybackInfo never offers a version whose file ffprobe rejected with no usable

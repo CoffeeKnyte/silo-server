@@ -4834,6 +4834,9 @@ func TestReplanPlaybackV2SidecarChangeReusesCopyHLSTransport(t *testing.T) { //n
 
 func TestReplanPlaybackV2FailureRecoveryPreservesOmittedQuality(t *testing.T) {
 	file := v3HandlerFixtureFile(t)
+	// Above the direct-play floor, so the 720p preference is an encode.
+	file.Bitrate = 14_000
+	file.VideoTracks[0].Bitrate = 14_000
 	manager := playback.NewSessionManager(0, 0)
 	handler := newKeyedPlaybackHandler(manager, testPlaybackFileResolver{file: file})
 	handler.SettingsRepo = &mutablePlaybackSettingsV3{values: map[string]string{"transcode_enabled": "true", "allow_4k_transcode": "true"}}
@@ -5253,6 +5256,8 @@ func TestPlaybackV2EditionAliasFallback(t *testing.T) {
 				f.source.EditionKey, f.alternate.EditionKey = "extended_cut", "extended"
 				f.source.ProbeUpdatedAt, f.alternate.ProbeUpdatedAt = new(time.Now()), new(time.Now())
 				f.alternate.FilePath = writePlaybackTestMediaFile(t, "movie-hd.mp4")
+				// Above the direct-play floor, so the alternate under the budget is an encode.
+				f.alternate.Bitrate, f.alternate.VideoTracks[0].Bitrate = 14_000, 14_000
 				f.startRequest.SubtitleTrackID, f.startRequest.SubtitleTrackIndex = "", nil
 				f.startRequest.ClientFeatures = append(f.startRequest.ClientFeatures, playback.FeatureBufferingQualityV1)
 				f.handler.PlaybackConfig = playbackTestConfig(writePlaybackTestFFmpeg(t), t.TempDir())

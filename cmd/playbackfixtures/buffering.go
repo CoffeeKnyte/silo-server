@@ -42,7 +42,7 @@ func goldenLearnedLimitDecisionResponse() playback.DecisionResponseV3 {
 	request.BandwidthEstimateKbps = new(limitKbps)
 	request.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
 	request.ClientPlaybackContext.Deliveries[playback.DeliveryClassHLSV3] = goldenHLSDelivery()
-	decision := goldenDecisionForSource(conformanceFallbackFile(), request, nil)
+	decision := goldenDecisionForSource(conformanceTranscodeFile(), request, nil)
 	plan := decision.PlaybackPlan
 	delivered := plan.Source.BitrateKbps
 	if plan.EffectiveRecipe.BitrateKbps != nil {

@@ -115,6 +115,10 @@ type candidatePlannerV3 struct {
 	file              *models.MediaFile
 	source            SourceDescriptorV3
 	capRequiresEncode bool
+	// belowFloor means bitrate is no reason to re-encode this source
+	// (belowDirectPlayFloorV3): every quality reduction and the server cap
+	// yield to it.
+	belowFloor bool
 	// serverCapBinds is set when the server's stream bitrate limit, not the
 	// request's own cap, is the one the request plans under.
 	serverCapBinds bool
@@ -154,7 +158,8 @@ func PlanPlaybackV3(input PlannerInputV3) PlannerResultV3 {
 	p.source = SourceDescriptorFromFileV3(file, input.AudioTrackIndex)
 	requestCapKbps := optionalValueV3(input.Request.BandwidthCapKbps)
 	p.serverCapBinds = input.ServerBitrateCapKbps > 0 && (requestCapKbps == 0 || input.ServerBitrateCapKbps <= requestCapKbps)
-	p.capRequiresEncode = applyServerBitrateCapV3(&p.input, file, p.source)
+	p.belowFloor = belowDirectPlayFloorV3(file, p.source, input.Request)
+	p.capRequiresEncode = applyServerBitrateCapV3(&p.input, file, p.source) && !p.belowFloor
 	var result PlannerResultV3
 	if file.IsAudioOnly() {
 		result = p.planAudioOnly()

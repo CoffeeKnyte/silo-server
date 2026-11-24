@@ -3071,7 +3071,17 @@ func (h *PlaybackHandler) buildPlaybackSource(
 		maxBitrate = profile.MaxStreamingBitrate
 	}
 	// Unknown source rates cannot establish that a copy fits a client ceiling.
-	bitrateRequiresEncode := maxBitrate > 0 && (version.Bitrate <= 0 || int64(version.Bitrate)*1000 > maxBitrate)
+	//
+	// The native planner's direct-play floor applies here too: an 8-bit H.264
+	// or an HEVC source at or below it is never re-encoded only to reduce
+	// bitrate, whether the limit came from the client's MaxStreamingBitrate,
+	// its profile, or the server cap. Every capability check below still
+	// decides the route, and an encode that remains unavoidable keeps
+	// maxBitrate as its target.
+	floorTrack := compatPrimaryVideoTrack(version)
+	floorBitDepth := models.NormalizeVideoBitDepth(floorTrack.BitDepth, floorTrack.PixelFormat, floorTrack.Profile)
+	belowFloor := playback.SourceBelowDirectPlayFloor(floorTrack.Codec, floorBitDepth, playback.FloorBitrateKbps(version.Bitrate))
+	bitrateRequiresEncode := !belowFloor && maxBitrate > 0 && (version.Bitrate <= 0 || int64(version.Bitrate)*1000 > maxBitrate)
 	channelsRequireEncode := compatAudioExceedsChannels(version, selectedAudioIndex, req.MaxAudioChannels)
 	supportsDirectPlay = supportsDirectPlay && !bitrateRequiresEncode && !channelsRequireEncode
 	audioSupported := !channelsRequireEncode && profile.SupportsAudioCodecForDirectStreamForAudioStream(version, selectedAudioIndex)
@@ -3110,7 +3120,9 @@ func (h *PlaybackHandler) buildPlaybackSource(
 	selectedAudio := compatAudioTrack(version, selectedAudioIndex)
 	audioEncodeChangesAudio := !compatHasNoAudio(version) &&
 		(!strings.EqualFold(selectedAudio.Codec, "aac") || selectedAudio.Channels > targetAudioChannels)
-	hlsAudioTranscode := req.serverBitrateCapKbps == 0 && !bitrateRequiresEncode && !hlsAudioCopy &&
+	// An audio-converting remux cannot prove it fits the server cap, except
+	// below the floor, which outranks the cap for every copy route.
+	hlsAudioTranscode := (req.serverBitrateCapKbps == 0 || belowFloor) && !bitrateRequiresEncode && !hlsAudioCopy &&
 		enableTranscoding &&
 		!supportsDirectPlay &&
 		(remuxAudioEncodeFMP4 || remuxAudioEncodeTS)

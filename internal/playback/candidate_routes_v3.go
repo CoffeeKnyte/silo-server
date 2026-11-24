@@ -98,7 +98,7 @@ func (p *candidatePlannerV3) progressiveCandidate(c candidateV3) *PlannerResultV
 	channels := 0
 	if a.progressiveConverts {
 		channels = a.progressiveAACChannels
-		if !p.progressiveAACOK() || !audioRemuxFitsServerCapV3(p.input, p.file, channels) {
+		if !p.progressiveAACOK() || !p.audioRemuxFitsCapV3(channels) {
 			return nil
 		}
 	}
@@ -124,11 +124,14 @@ func (p *candidatePlannerV3) progressiveCandidate(c candidateV3) *PlannerResultV
 func (p *candidatePlannerV3) hlsRemuxCandidate(c candidateV3) *PlannerResultV3 {
 	f, a, request, source := &p.video, &p.video.remuxAudio, p.input.Request, p.source
 	if !f.remuxActive || !deliveryAvailableV3(request, DeliveryClassHLSV3) || !f.hlsSubtitleOK || c.video == candidateServerStripV3 && !f.stripHLS ||
-		a.hlsConverts && !audioRemuxFitsServerCapV3(p.input, p.file, a.hlsAACChannels) {
+		a.hlsConverts && !p.audioRemuxFitsCapV3(a.hlsAACChannels) {
 		return nil
 	}
 	if a.hlsConverts && !p.input.hlsRemuxRegistry().Available(TransformationAudioToAACV3) {
 		switch {
+		case !audioRemuxFitsServerCapV3(p.input, p.file, a.hlsAACChannels):
+			// Only the floor admitted this route over the server cap, so the
+			// encode stays the answer it was without the floor.
 		case a.hlsQuirkConverts:
 			p.hlsAACMissing = "The device-specific HLS route requires the validated AAC conversion toolchain."
 		case a.hlsCodecConverts:
@@ -255,6 +258,7 @@ func (p *candidatePlannerV3) transcodeCandidate(c candidateV3) (*PlannerResultV3
 func (p *candidatePlannerV3) encodePlan(setup *transcodeSetupV3, codec string, quality QualityResultV3) PlanV3 {
 	f := &p.video
 	plan := cloneRemuxPlanCandidateV3(f.base)
+	plan.DegradationWarnings = withoutFloorWarningV3(plan.DegradationWarnings)
 	plan.Delivery = DeliveryTranscodeHLSV3
 	plan.Stream = streamV3(StreamHLSV3, containerHLSV3, mimeHLSV3)
 	plan.EffectiveRecipe.VideoCodec = codec
@@ -339,7 +343,7 @@ func (p *candidatePlannerV3) transcodeGates() (*transcodeSetupV3, *PlannerResult
 	}
 	if registry == nil || !registry.Available(TransformationVideoToH264V3) || !registry.Available(TransformationAudioToAACV3) {
 		// The lower version can still play a quality it serves at its own size.
-		if lowerVersionTakesTranscodeV3(in, source, f.quality) {
+		if lowerVersionTakesTranscodeV3(in, source, f.encodeQualityV3()) {
 			return nil, refusalV3(terminalPlannerResultV3(TerminalNoAlternateVersionV3, terminalMessageLowerVersionServesV3, false))
 		}
 		return nil, refusalV3(terminalPlannerResultV3("conversion_tool_unavailable", "The required validated H.264/AAC conversion toolchain is unavailable.", true))
@@ -350,7 +354,7 @@ func (p *candidatePlannerV3) transcodeGates() (*transcodeSetupV3, *PlannerResult
 // sizeTranscode sets the encode's audio share, bitrate and frame, and picks
 // HEVC when the executor and the device both take it.
 func (p *candidatePlannerV3) sizeTranscode(setup *transcodeSetupV3, registry *TransformationRegistryV3) (*transcodeSetupV3, *PlannerResultV3) {
-	in, source, quality := p.input, p.source, p.video.quality
+	in, source, quality := p.input, p.source, p.video.encodeQualityV3()
 	capKbps := optionalValueV3(in.Request.BandwidthCapKbps)
 	// An automatic encode spends no more than the best rung of its class,
 	// except on the local network with neither an estimate nor a cap.

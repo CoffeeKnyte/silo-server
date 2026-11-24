@@ -89,8 +89,11 @@ func TestReplanQualityChangeWithChangedBandwidthCapReconsidersRequestedVersion(t
 		t.Fatalf("start at Auto / 2 Mbps: err=%v response=%#v", err, started)
 	}
 	t.Cleanup(func() { handler.tm.CloseTranscodeSession(started.SessionID, "") })
-	if started.PlaybackPlan.Delivery != playback.DeliveryTranscodeHLSV3 {
-		t.Fatalf("start at Auto / 2 Mbps delivery = %s, want HLS transcode", started.PlaybackPlan.Delivery)
+	// The 8 Mbps sibling is under the 12 Mbps direct-play floor, so it plays
+	// as it is instead of transcoding down to the 2 Mbps cap.
+	if started.PlaybackPlan.EffectiveMediaFileID != alternate.ID || started.PlaybackPlan.Delivery != playback.DeliveryOriginalHTTPV3 {
+		t.Fatalf("start at Auto / 2 Mbps played file %d via %s, want 8 Mbps sibling %d via direct play",
+			started.PlaybackPlan.EffectiveMediaFileID, started.PlaybackPlan.Delivery, alternate.ID)
 	}
 
 	runQualityChange := func(step int, prev *playback.PlanV3, capKbps *int) *playback.PlanV3 {

@@ -201,8 +201,8 @@ func (p *candidatePlannerV3) attemptedOriginalV3(reasons adaptationReasonsV3) {
 // check it.
 func (p *candidatePlannerV3) capRejectsAudioRemuxV3() bool {
 	a := &p.video.remuxAudio
-	return a.progressiveConverts && !audioRemuxFitsServerCapV3(p.input, p.file, a.progressiveAACChannels) ||
-		a.hlsConverts && !audioRemuxFitsServerCapV3(p.input, p.file, a.hlsAACChannels)
+	return a.progressiveConverts && !p.audioRemuxFitsCapV3(a.progressiveAACChannels) ||
+		a.hlsConverts && !p.audioRemuxFitsCapV3(a.hlsAACChannels)
 }
 
 // originalBlockersV3 adds what kept a copyable video from the original route.

@@ -183,7 +183,8 @@ func TestPlanPlaybackV3LowDataCapOnlyCeiling(t *testing.T) {
 		t.Fatalf("1.8 Mbps 1080p under Auto / 2 Mbps = %s, want direct play", ExplainPlannerResultV3(direct))
 	}
 
-	highBitrate1080 := cellularCapFixtureFileV3(6_000, 1920, 1080, "hevc", "1080p")
+	// Above the 12 Mbps direct-play floor, which otherwise overrides the cap.
+	highBitrate1080 := cellularCapFixtureFileV3(14_000, 1920, 1080, "hevc", "1080p")
 	transcoded := PlanPlaybackV3(PlannerInputV3{
 		Request:         req,
 		RequestedFile:   highBitrate1080,
@@ -193,7 +194,7 @@ func TestPlanPlaybackV3LowDataCapOnlyCeiling(t *testing.T) {
 		Registry:        testTransformationRegistryV3(),
 	})
 	if transcoded.Plan == nil || transcoded.Plan.Delivery != DeliveryTranscodeHLSV3 {
-		t.Fatalf("6 Mbps 1080p under Auto / 2 Mbps = %s, want HLS transcode", ExplainPlannerResultV3(transcoded))
+		t.Fatalf("14 Mbps 1080p under Auto / 2 Mbps = %s, want HLS transcode", ExplainPlannerResultV3(transcoded))
 	}
 	if transcoded.Plan.EffectiveRecipe.BitrateKbps == nil || *transcoded.Plan.EffectiveRecipe.BitrateKbps <= 0 || *transcoded.Plan.EffectiveRecipe.BitrateKbps > 2_000 {
 		t.Fatalf("transcoded video bitrate = %v kbps, want <= 2000", transcoded.Plan.EffectiveRecipe.BitrateKbps)

@@ -153,8 +153,15 @@
       {
         "label": "original",
         "height": 1080,
-        "bitrate_kbps": 8000,
+        "bitrate_kbps": 20000,
         "preserves_source": true
+      },
+      {
+        "label": "1080p-high",
+        "display_name": "1080p High",
+        "height": 1080,
+        "bitrate_kbps": 10000,
+        "preserves_source": false
       },
       {
         "label": "1080p-medium",
@@ -228,7 +235,7 @@
       "width": 1920,
       "height": 1080,
       "frame_rate": 23.976023976023978,
-      "bitrate_kbps": 8000,
+      "bitrate_kbps": 20000,
       "dynamic_range": "sdr",
       "hdr10_plus": false,
       "dv_enhancement_layer": "none",

@@ -2,6 +2,7 @@ package jellycompat
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -110,7 +111,8 @@ func TestPlaybackConstraintsFreezeTransportAndRecipe(t *testing.T) {
 }
 
 func TestServerBitrateCapNegotiatesAndFreezesCompliantSource(t *testing.T) {
-	version := catalog.FileVersion{FileID: 42, Container: "mkv", CodecVideo: "h264", CodecAudio: "aac", Bitrate: 8_000, VideoTracks: []models.VideoTrack{{Codec: "h264", Width: 1920, Height: 1080}}, AudioTracks: []models.AudioTrack{{Codec: "aac", Channels: 2}}}
+	// Above the 12 Mbps direct-play floor, so the cap may force an encode.
+	version := catalog.FileVersion{FileID: 42, Container: "mkv", CodecVideo: "h264", CodecAudio: "aac", Bitrate: 20_000, VideoTracks: []models.VideoTrack{{Codec: "h264", Width: 1920, Height: 1080}}, AudioTracks: []models.AudioTrack{{Codec: "aac", Channels: 2}}}
 	h := &PlaybackHandler{codec: NewResourceIDCodec()}
 	profile := DeviceProfile{DirectPlayProfiles: []DirectPlayProfile{{Type: "Video", Container: "mkv", VideoCodec: "h264", AudioCodec: "aac"}}, TranscodingProfiles: []TranscodingProfile{{Type: "Video", Container: "ts", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}}}
 	request := playbackInfoRequest{serverBitrateCapKbps: 4_000, streamLocation: "remote"}
@@ -130,8 +132,10 @@ func TestServerBitrateCapNegotiatesAndFreezesCompliantSource(t *testing.T) {
 		t.Fatalf("frozen source = %+v, err = %v", persisted, err)
 	}
 
-	version.Bitrate = 3_000
-	source = h.buildPlaybackSource("item", "play", version, profile, request, true)
+	// Above the floor too, so only the within-limit comparison admits it.
+	roomy := request
+	roomy.serverBitrateCapKbps = 30_000
+	source = h.buildPlaybackSource("item", "play", version, profile, roomy, true)
 	if !source.SupportsDirectPlay {
 		t.Fatalf("source within limit should direct play: %+v", source)
 	}
@@ -142,6 +146,74 @@ func TestServerBitrateCapNegotiatesAndFreezesCompliantSource(t *testing.T) {
 	}
 }
 
+// The native 12 Mbps direct-play floor: a bitrate limit alone never re-encodes
+// an H.264/HEVC source at or below it, while every capability check still does.
+func TestDirectPlayFloorOverridesOnlyBitrateLimits(t *testing.T) {
+	h264Profile := DeviceProfile{DirectPlayProfiles: []DirectPlayProfile{{Type: "Video", Container: "mkv", VideoCodec: "h264", AudioCodec: "aac"}},
+		TranscodingProfiles: []TranscodingProfile{{Type: "Video", Container: "ts", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}, {Type: "Video", Container: "mp4", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}}}
+	withDirectPlay := func(videoCodec, audioCodec string) DeviceProfile {
+		p := h264Profile
+		p.DirectPlayProfiles = []DirectPlayProfile{{Type: "Video", Container: "mkv", VideoCodec: videoCodec, AudioCodec: audioCodec}}
+		return p
+	}
+	bitrateCondition := h264Profile
+	bitrateCondition.CodecProfiles = []CodecProfile{{Type: "Video", Codec: "h264", Conditions: []ProfileCondition{{Condition: "LessThanEqual", Property: "VideoBitrate", Value: "5000000", IsRequired: true}}}}
+	type route int
+	const (
+		direct route = iota
+		audioRemux
+		encode
+	)
+	for _, tc := range []struct {
+		name       string
+		videoCodec string
+		audioCodec string
+		bitrate    int
+		profile    DeviceProfile
+		profileCap int64
+		req        playbackInfoRequest
+		want       route
+		fileCodec  string // file-level codec when it disagrees with the track
+		bitDepth   int    // track bit depth; 0 means the 8-bit default
+	}{
+		{"client ceiling under floor", "h264", "aac", 8_000, h264Profile, 0, playbackInfoRequest{MaxStreamingBitrate: 1_500_000}, direct, "", 0},
+		{"profile ceiling under floor", "h264", "aac", 8_000, h264Profile, 2_000_000, playbackInfoRequest{}, direct, "", 0},
+		{"server cap under floor", "h264", "aac", 8_000, h264Profile, 0, playbackInfoRequest{serverBitrateCapKbps: 4_000}, direct, "", 0},
+		{"hevc under floor", "hevc", "aac", 12_000, withDirectPlay("hevc", "aac"), 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, direct, "", 0},
+		{"server cap converts only the audio under floor", "h264", "dts", 8_000, h264Profile, 0, playbackInfoRequest{serverBitrateCapKbps: 4_000}, audioRemux, "", 0},
+		{"above floor", "h264", "aac", 12_001, h264Profile, 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "", 0},
+		{"above floor under server cap", "h264", "aac", 20_000, h264Profile, 0, playbackInfoRequest{serverBitrateCapKbps: 4_000}, encode, "", 0},
+		{"unknown bitrate", "h264", "aac", 0, h264Profile, 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "", 0},
+		{"other codec under floor", "mpeg2video", "aac", 8_000, withDirectPlay("mpeg2video", "aac"), 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "", 0},
+		{"undecodable codec under floor", "hevc", "aac", 8_000, h264Profile, 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "", 0},
+		{"device bitrate condition under floor", "h264", "aac", 8_000, bitrateCondition, 0, playbackInfoRequest{}, encode, "", 0},
+		{"10-bit h264 under floor", "h264", "aac", 8_000, h264Profile, 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "", 10},
+		{"track codec outranks a stale file codec", "mpeg2video", "aac", 8_000, withDirectPlay("mpeg2video", "aac"), 0, playbackInfoRequest{MaxStreamingBitrate: 4_000_000}, encode, "h264", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			version := catalog.FileVersion{FileID: 42, Container: "mkv", CodecVideo: cmp.Or(tc.fileCodec, tc.videoCodec), CodecAudio: tc.audioCodec, Bitrate: tc.bitrate,
+				VideoTracks: []models.VideoTrack{{Codec: tc.videoCodec, Width: 1920, Height: 1080, BitDepth: cmp.Or(tc.bitDepth, 8)}}, AudioTracks: []models.AudioTrack{{Codec: tc.audioCodec, Channels: 2}}}
+			profile := tc.profile
+			profile.MaxStreamingBitrate = tc.profileCap
+			s := (&PlaybackHandler{codec: NewResourceIDCodec()}).buildPlaybackSource("item", "play", version, profile, tc.req, true)
+			var got route
+			switch {
+			case s.SupportsDirectPlay:
+				got = direct
+			case s.HLSRemux && s.TranscodeAudio && s.SupportsTranscoding:
+				got = audioRemux
+			case !s.SupportsDirectStream && !s.HLSRemux && s.SupportsTranscoding:
+				got = encode
+			default:
+				t.Fatalf("unexpected route: %+v", s)
+			}
+			if got != tc.want {
+				t.Fatalf("route = %d, want %d: %+v", got, tc.want, s)
+			}
+		})
+	}
+}
+
 func TestPlaybackInfoMonoOnlyTranscodingProfile(t *testing.T) {
 	h, item := newSubtitleSelectionHandler(t)
 	response := postPlaybackInfo(t, h, item, `{"MaxAudioChannels":1,"EnableDirectPlay":false,"EnableDirectStream":false,"DeviceProfile":{"TranscodingProfiles":[{"Type":"Video","Protocol":"hls","Container":"ts","VideoCodec":"h264","AudioCodec":"aac","MaxAudioChannels":"1"}]}}`)
@@ -149,7 +221,7 @@ func TestPlaybackInfoMonoOnlyTranscodingProfile(t *testing.T) {
 		t.Fatalf("mono output unavailable: %+v", response)
 	}
 	_, source, ok := h.playbackStore.FindByRoute("token-1", response.MediaSources[0].ID)
-	if !ok || source == nil || source.TargetAudioChannels != 1 || source.HLSRemux {
+	if !ok || source == nil || source.TargetAudioChannels != 1 {
 		t.Fatalf("mono recipe: %+v", source)
 	}
 }

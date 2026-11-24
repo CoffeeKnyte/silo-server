@@ -605,7 +605,7 @@ func goldenConformanceMatrix() playback.ConformanceMatrixV3 {
 	transcodeRequest := fallbackRequest
 	transcodeRequest.PlaybackAttemptID = "attempt-delivery-transcode"
 	transcodeRequest.QualityPreference = resolutionHD
-	planner = append(planner, makePlannerScenario("delivery_transcode", "deliveries_negotiation", transcodeRequest, fallbackFile, nil, settings, registry))
+	planner = append(planner, makePlannerScenario("delivery_transcode", "deliveries_negotiation", transcodeRequest, conformanceTranscodeFile(), nil, settings, registry))
 
 	audioFile := &models.MediaFile{ID: 77, BaseType: "audiobook", FilePath: "/media/audiobook.m4b", Container: containerMP4, CodecAudio: codecAAC, Bitrate: 128, AudioChannels: 2, Duration: 39_600, AudioTracks: []models.AudioTrack{{Codec: codecAAC, Channels: 2, Layout: audioLayoutStereo}}}
 	audioRequest := conformanceStartRequest()
@@ -985,6 +985,15 @@ func conformanceHDRRequest() playback.StartRequestV3 {
 	}}
 	request.ClientPlaybackContext.Output.HDRDetails = &playback.HDRCapabilitiesV3{HDR10: true, DolbyVisionProfiles: []int{}}
 	return request
+}
+
+// conformanceTranscodeFile is the fallback file above the 12 Mbps direct-play
+// floor, so a reduced rung re-encodes it rather than delivering the source.
+func conformanceTranscodeFile() *models.MediaFile {
+	file := conformanceFallbackFile()
+	file.Bitrate = 20_000
+	file.VideoTracks[0].Bitrate = 20_000
+	return file
 }
 
 func conformanceFallbackFile() *models.MediaFile {

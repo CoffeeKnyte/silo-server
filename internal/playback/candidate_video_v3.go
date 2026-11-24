@@ -37,6 +37,9 @@ type videoFactsV3 struct {
 	evidenceInsufficient bool
 	transcodeReason      string
 	remuxAudio           remuxAudioFactsV3
+	// floorSkipped is the quality reduction the direct-play floor skipped for
+	// the copy routes; an encode still targets it (encodeQualityV3).
+	floorSkipped *QualityResultV3
 }
 
 // remuxAudioFactsV3 is the one audio decision of each copy-remux delivery.
@@ -96,6 +99,10 @@ func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
 		} else {
 			f.quality.BitrateKbps = min(f.quality.BitrateKbps, capKbps)
 		}
+	}
+	if p.belowFloor && f.quality.RequiresTranscode {
+		skipped := f.quality
+		f.quality, f.floorSkipped = floorQualityV3(source, f.quality), &skipped
 	}
 	videoOK, evidenceInsufficient := videoEligibleV3(source, request)
 	if quirk, ok := high10DecodeOverrideV3(source, request); !videoOK && ok {
@@ -266,7 +273,7 @@ func (p *candidatePlannerV3) transcodeStageFacts(evidenceInsufficient, anySubtit
 		}
 		// Only the burn-in forces the encode: a refusal names the subtitle.
 		f.subtitleForced = !f.quality.RequiresTranscode && f.videoOK && f.anyCopyRange() && !anySubtitle
-	case f.remuxActive && in.ServerBitrateCapKbps > 0 && (f.remuxAudio.progressiveConverts || f.remuxAudio.hlsConverts):
+	case f.remuxActive && in.ServerBitrateCapKbps > 0 && !p.belowFloor && (f.remuxAudio.progressiveConverts || f.remuxAudio.hlsConverts):
 		// Special case: an audio-converting remux may not fit a server cap, so
 		// the encode follows with its own reason, even without HLS.
 		f.transcodeStage = true

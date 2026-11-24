@@ -120,7 +120,7 @@ These are the protocol-v3 feature strings this server version advertises:
 | Feature | What it promises |
 | --- | --- |
 | `playback_plan_v3` | The three plan endpoints exist and behave as specified here |
-| `server_remote_stream_bitrate_policy_v1`, `server_local_stream_bitrate_policy_v1` | The server enforces the administrator's per-stream bitrate limit for remote and local streams: a new attempt plays the original only when its bitrate fits and otherwise gets a lower-bitrate transcode, another version that fits, or the `bitrate_policy_unavailable` terminal (§7.3), and replans keep the limit the attempt started with ([Playback API](../playback-api.md#start)) |
+| `server_remote_stream_bitrate_policy_v1`, `server_local_stream_bitrate_policy_v1` | The server enforces the administrator's per-stream bitrate limit for remote and local streams: a new attempt plays the original only when its bitrate fits (or the source is under the 8-bit H.264/HEVC 12,000 kbps direct-play floor, which the limit does not override) and otherwise gets a lower-bitrate transcode, another version that fits, or the `bitrate_policy_unavailable` terminal (§7.3), and replans keep the limit the attempt started with ([Playback API](../playback-api.md#start)) |
 | `neutral_playback_v3_contract_v1` | The server mints opaque `plan_attempt_key` values that clients only echo, and exposes track/quality intent replans distinct from failure recovery |
 | `embedded_subtitles_v1` | Exact native embedded subtitle selection on `original_http`, with a sidecar or burn-in fallback after selection failure (§8) |
 | `layout_aware_passthrough` | Audio passthrough is decided from channel *layouts*, not just channel counts (§3) |
@@ -1774,6 +1774,7 @@ The plan will play, but something the user might notice was given up.
 | `audio_converted` | Audio re-encoded rather than copied |
 | `subtitle_burn_in` | Subtitles rendered into the video |
 | `quality_reduction_unavailable` | Requested rung could not be produced |
+| `quality_reduction_below_floor` | Source is small enough to deliver as it is; the bandwidth, cap or rung reduction was skipped |
 | `quality_preference_normalized` | Unknown `quality_preference` normalized to `auto` |
 | `bandwidth_cap_applied` | `bandwidth_cap_kbps` limited the selection |
 | `evidence_insufficient_for_direct` | Evidence tier blocked a direct route |

@@ -8,7 +8,7 @@ import (
 // goldenHLSSubtitleRenditionDecisionResponse is a /api/v2 transcode whose
 // embedded SubRip track is carried as the HLS stream's subtitle rendition.
 func goldenHLSSubtitleRenditionDecisionResponse() playback.DecisionResponseV3 {
-	file := conformanceFallbackFile()
+	file := conformanceTranscodeFile()
 	file.SubtitleTracks = []models.SubtitleTrack{
 		{Index: 3, Language: languageEnglish, Codec: "subrip", Title: titleEnglish},
 	}
@@ -33,7 +33,7 @@ func goldenHLSSubtitleRenditionDecisionResponse() playback.DecisionResponseV3 {
 // client with hls_subtitle_renditions_all_v1: both embedded SubRip tracks
 // are on-demand renditions, the selected one the default.
 func goldenHLSSubtitleRenditionsAllDecisionResponse() playback.DecisionResponseV3 {
-	file := conformanceFallbackFile()
+	file := conformanceTranscodeFile()
 	file.SubtitleTracks = []models.SubtitleTrack{
 		{Index: 3, ContainerTrackID: "4", Language: languageEnglish, Codec: "subrip", Title: titleEnglish},
 		{Index: 4, ContainerTrackID: "5", Language: "spa", Codec: "subrip", Title: "Español", Forced: true},

@@ -50,6 +50,12 @@ Each one is commented where it is implemented.
   candidate is dropped and the H.264 encode follows.
 - **Audio-only remux.** It has one audio recipe, fixed by the facts, so once it
   is attempted planning ends.
+- **Direct-play floor.** An 8-bit H.264 or an HEVC source at or below
+  12,000 kbps is never reduced for bitrate (10-bit H.264 is not covered): a bandwidth estimate, a request or server
+  cap, and an explicit rung all yield, while a device's maximum resolution
+  does not. Copy routes then come first as usual, an audio-converting remux
+  runs over the server cap, and an encode still needed for another reason
+  targets the reduction the floor skipped (`direct_play_floor_v3.go`).
 - **Server cap.** When the source must be encoded to fit the cap, only
   encoding candidates exist, and a refusal is renamed
   `bitrate_policy_unavailable`, keeping `retryable`.
