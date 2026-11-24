@@ -148,7 +148,6 @@ These are the protocol-v3 feature strings this server version advertises:
 | `native_embedded_limitations_v1` | The server honors `limitations` on a `native_embedded` entry and keeps the tracks that player would show wrongly off the native route (§8). A client whose native route needs a limitation must not send that entry to a server without this feature: an older server rejects the field or ignores it and plans those tracks native |
 | `hls_subtitle_renditions_all_v1` | Only with `hls_subtitle_renditions_v1` (and `hls_remux_subtitle_renditions_v1` for a remux). Every embedded text track the source's index can read, up to 64, becomes a WebVTT rendition of the HLS plan's stream, read on demand; those inventory rows carry `hls_rendition`, and switching among them keeps the stream (§8) |
 | `progressive_range_refusal_v1` | Sent by the client in `deliveries.progressive.features` rather than `client_features`. The client reopens a progressive remux at its current position when the stream refuses a mid-stream range. Its `server_remux_progressive` URLs then carry `remux_range=refuse`, except one served by a proxy that does not advertise `remux_range_refusal_v1` (§4.1), and a GET whose `Range` starts past byte 0, or is a suffix range, answers `409` before the remux starts instead of streaming from the origin, which a browser would read again from byte zero ([playback API](../playback-api.md#delivery)) |
-| `surround_bitstream_conversion_v1` | Advertised only. A client whose exact audio evidence shows it would decode a surround track to PCM, while its sink validates E-AC-3 or AC-3 5.1 but not the source codec, may receive a copy-video `server_remux_hls` that converts the track to that codec (`decision_reason: surround_bitstream_conversion`, §11) |
 | `hls_transport_marker_v1` | Sent by the client in `deliveries.hls.features` rather than `client_features`. The client accepts `silo_transport` on the HLS URLs a plan publishes and follows the playlist's URIs as given; a request from a playlist a replan replaced then answers `404 playback_transport_superseded` instead of driving the new transport. Without it the URLs stay unmarked (§6, superseded transports) |
 | `parallel_range_origin_v1` | The client sends it in `client_features`; the plan's `stream.parallel_range_url` may then name where to read the file's ranges over several connections (§4.2), unless the client also sends `header_authenticated_media_v1`. The client promises to use that URL exactly as given, adding no account token to it, and to read `stream.url` when the plan has none |
 | `paused_timeout_v1` | The client sends it in `client_features` and promises to leave the player, with its own notice, on `410 playback_session_paused_timeout`: the server ended the session because it stayed paused longer than the administrator allows (§6.3). A client without it gets `410 playback_session_ended` for the same end. Attempt-sticky |
@@ -826,8 +825,8 @@ Each `deliveries` entry describes one class:
 | `failure_reason` | Optional free text explaining a `false` above; diagnostics only |
 | `containers`, `video_codecs`, `audio_decode_codecs` | Flat lowercase name lists |
 | `audio_passthrough_codecs` | Bitstream-out candidates; only ever honoured under the `exact` tier (§3) |
-| `max_channels` | Optional ceiling on the channel count of the audio stream this class delivers: the most channels the client can play from it. A track above it is never copied to this class: the planner converts it to AAC within the ceiling, on a video-copy remux when the video can be copied there. A value of zero or less means no ceiling. A client whose player downmixes surround itself omits it; one whose output cannot render more channels than it sets it. Per-sink passthrough limits belong in `output.audio_passthrough.entries` |
-| `max_channels_by_codec` | Optional ceiling per audio codec on top of `max_channels`, keyed by the codec names of `audio_decode_codecs` (at most 32 entries): `{"aac": 2}` from a client that decodes AAC only in stereo but plays E-AC-3 5.1. A track in a listed codec above its ceiling is never copied to this class, and an AAC conversion stays within the `aac` entry. Other codecs follow `max_channels` alone. A value of zero or less means no ceiling |
+| `max_channels` | Optional ceiling on the channel count of the audio stream this class delivers: the most channels the client can play from it. A track above it is never copied to this class: the planner converts it to stereo AAC (mono under a ceiling of 1), on a video-copy remux when the video can be copied there. A value of zero or less means no ceiling. A client whose player downmixes surround itself omits it; one whose output cannot render more channels than it sets it. Per-sink passthrough limits belong in `output.audio_passthrough.entries` |
+| `max_channels_by_codec` | Optional ceiling per audio codec on top of `max_channels`, keyed by the codec names of `audio_decode_codecs` (at most 32 entries): `{"aac": 2}` from a client that decodes AAC only in stereo but plays E-AC-3 5.1. A track in a listed codec above its ceiling is never copied to this class, and an `aac` entry of 1 makes the conversion mono. Other codecs follow `max_channels` alone. A value of zero or less means no ceiling |
 | `hdr_details` | Optional per-class HDR support, overriding the device-level value |
 | `subtitles` | `sidecar_text`, `ass_styling`, `embedded_bitmap`, `sidecar_bitmap`, `font_attachments`, the legacy `embedded_text` hint, and optional `native_embedded` attestations (§8) |
 | `features` | Class-scoped feature strings |
@@ -1752,8 +1751,6 @@ must not branch on an unrecognized value.
 `hls_audio_adaptation`, `hls_packaging_required`, `subtitle_burn_in_required`,
 `client_dv7_to_dv81`, `client_dv7_to_hdr10`, `client_managed_dynamic_range`,
 `client_dv8_base_layer`, `evidence_insufficient_for_direct`,
-`surround_bitstream_conversion` (§11; advertised on `/api/v2` as the
-`surround_bitstream_conversion_v1` server feature),
 and the quality reasons `quality_auto_source`, `quality_fixed_rung`,
 `quality_device_limit`, `quality_bandwidth_limit` (a measured estimate could
 not carry the source), `quality_bandwidth_cap`, and `quality_original` (an
@@ -2564,8 +2561,6 @@ A transformation is a named, versioned media operation with claims attached.
 | Name | Executor | Recipe version | Promises | Claims |
 | --- | --- | --- | --- | --- |
 | `audio_to_aac` | `server` | `4` | — | `audio_decode` |
-| `audio_to_eac3` | `server` | `1` | E-AC-3 5.1, 48 kHz, 640 kbps | `audio_decode` |
-| `audio_to_ac3` | `server` | `1` | AC-3 5.1, 48 kHz, 640 kbps | `audio_decode` |
 | `video_to_h264` | `server` | `2` | `sdr` output | `h264_decode` |
 | `video_to_hevc` | `server` | `1` | `sdr` output | `hevc_decode` |
 | `hdr_to_sdr_tonemap` | `server` | `1` | limited-range BT.709 `sdr` output with HDR metadata removed | `hdr_metadata_removed`, `sdr_bt709_output` |
@@ -2652,37 +2647,25 @@ frame of a different shape is stretched to it, as FFmpeg's own scale would.
   display matrix the catalog does not record), and a software encode behind a
   GPU graph keep FFmpeg's automatic scale.
 
+Every planned AAC conversion produces stereo, never surround, whatever made the
+track need converting (an undecodable or uncarried codec, a channel ceiling, or
+a device quirk), so a conversion cannot fail on a device that overstates its
+surround support. A mono source, or any source on a delivery whose
+`max_channels` is 1, produces mono.
+
 `audio_to_aac` recipe version 4 treats the selected source channel count as a
 byte-affecting input, as version 2 began doing, and passes every AAC encode,
 remuxes included, through `aresample=async=1` so it keeps a continuous sample
 clock (version 3 did this for the stereo downmix only). When a source with more than two channels is encoded to
 stereo, FFmpeg first rematrixes it to stereo, then applies up to 6 dB of input
-gain through a limiter with a -2 dBFS sample ceiling. Mono output, surround
-output, stereo sources, and copied audio do not use the boost.
+gain through a limiter with a -2 dBFS sample ceiling. Mono output, stereo
+sources, and copied audio do not use the boost.
 
-`audio_to_eac3` and `audio_to_ac3` serve the surround bitstream conversion
-(`decision_reason: surround_bitstream_conversion`). A client that would decode a
-track with more than two channels to PCM may lose its surround channels: an
-Android TV's own HDMI/eARC output commonly mixes app PCM to stereo, and Android
-cannot tell that mixer from one that carries multichannel PCM. When the client
-attests `exact` audio evidence and `layout_aware_passthrough`, its sink
-validates E-AC-3 (preferred) or AC-3 at six channels with a `5.1` layout, and
-the sink does not validate the source codec, the planner prefers a copy-video
-`server_remux_hls` that converts the selected track to 5.1 in the first of
-those codecs an HLS executor offers. This route ranks ahead of the original
-file. The
-plan claims passthrough for the converted codec and carries an
-`audio_converted` warning. Only routes that keep the original picture and
-subtitle presentation qualify: the source quality with no server bitrate cap,
-the native dynamic range, no Dolby Vision Profile 7 handling, and the same
-subtitle mode and claims as the original route. When no executor offers the recipe or the client already attempted the
-plan, the planner returns the route the conversion improved on. When session
-admission or route preparation refuses the conversion on a start or replan,
-the server re-plans once without it; the refused start's session records no
-watch history. A seek reanchor keeps its frozen recipe and reports the refusal
-instead. A device whose mixer does carry
-multichannel PCM therefore trades lossless PCM for E-AC-3 5.1 on codecs its
-sink cannot take; a sink that passes the source codec through is unaffected.
+The server registers no surround audio output. Every adapted track is AAC
+stereo, the one output every client decodes: E-AC-3 and AC-3 5.1 play only on a
+sink that bitstreams them, which browsers and many phones cannot. The surround
+bitstream conversion route (`decision_reason: surround_bitstream_conversion`)
+needs an `audio_to_eac3` or `audio_to_ac3` executor, so it never offers itself.
 
 Recipe 2 is fenced at every byte-producing boundary during a rolling upgrade.
 Token-based proxy remuxes use `/stream/remux/audio-v2/{token}`; Jellyfin-compatible
@@ -2717,7 +2700,8 @@ no handler for this segment, so the request fails instead. Current handlers
 reject a strip session on any other path and any other session on this one.
 
 A remote start carrying source-channel facts is valid only for the exact AAC
-stereo shape and must echo the current recipe version (4) after FFmpeg reaches readiness. The
+stereo shape and must echo the current `audio_to_aac` recipe version after
+FFmpeg reaches readiness, so a node still on an older recipe cannot run it. The
 caller stops a job that omits or contradicts that receipt. Shared reconstruction
 cards use a versioned audio envelope that older readers reject, while live
 session updates preserve codec, source/target channels, bitrate, and the
@@ -2742,7 +2726,6 @@ tone-map smoke probe is lazy and cached by binary, backend, and device:
 | `server_dv7_to_hdr10` | `ffmpeg -bsfs` contains `dovi_rpu` and `filter_units` |
 | `server_dv7_to_dv81` | `ffmpeg -bsfs` contains `filter_units` |
 | `audio_to_aac` | `ffmpeg -encoders` contains an `aac` encoder and bounded silent-frame smoke tests execute the exact timestamp-normalisation graph (stereo input) and stereo-downmix limiter graph (5.1 input) |
-| `audio_to_eac3`, `audio_to_ac3` | `ffmpeg -encoders` contains the `eac3` / `ac3` encoder and a bounded silent-frame smoke test encodes 48 kHz 5.1 at 640 kbps into fragmented MP4 |
 | `video_to_h264` | `ffmpeg -encoders` contains any of `libx264`, `h264_qsv`, `h264_vaapi`, `h264_nvenc`, `h264_videotoolbox` |
 | `video_to_hevc` | `ffmpeg -encoders` contains `libx265` and a bounded one-frame `libx265` 8-bit SDR encode succeeds; the transcode backend probe validates a hardware HEVC encoder before that backend is selected |
 | `hdr_to_sdr_tonemap` | A bounded decode → BT.709 H.264 encode succeeds for the advertised PQ, BT.2100 HLG, legacy HLG, BT.709 SDR-base, and/or BT.2020 SDR-base source kinds on the real software, VAAPI/QSV, or NVENC executor. The Dolby Vision kind is smoke-tested only on executors whose filter applies an RPU (`tonemapx`, `tonemap_opencl`, `tonemap_cuda`, each run with `apply_dovi=1`), and the full-range PQ kind only on the software executor (`tonemapx` or the Hable fallback) |

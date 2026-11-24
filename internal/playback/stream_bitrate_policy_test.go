@@ -117,8 +117,8 @@ func TestServerBitrateCapPolicy(t *testing.T) {
 		{name: "lower client cap is honored", cap: 4_000, mutate: []func(*PlannerInputV3){clientCap(2_000)}, maxTotal: 1_900},
 		// Sources here sit above the direct-play floor, which the cap does not override.
 		{name: "counts audio in the source total", cap: 14_000, mutate: []func(*PlannerInputV3){sourceBitrates(14_200, 13_900)}, method: PlayTranscode, maxTotal: 13_300},
-		{name: "keeps 5.1 when its share allows", cap: 4_000, mutate: []func(*PlannerInputV3){surround}, channels: 6},
-		// 142 kbps over six channels sounds worse than stereo.
+		// Every AAC conversion is stereo, however much the share allows.
+		{name: "downmixes 5.1 when its share allows", cap: 4_000, mutate: []func(*PlannerInputV3){surround}, channels: 2},
 		{name: "downmixes 5.1 under a low limit", cap: 600, mutate: []func(*PlannerInputV3){surround}, maxTotal: 570, channels: 2},
 		{name: "unknown source total requires transcode", cap: 14_000, mutate: []func(*PlannerInputV3){sourceBitrates(0, 13_900)}, method: PlayTranscode},
 		// A client cap under 10 Mbps is a data-saving choice the soft floor yields to.

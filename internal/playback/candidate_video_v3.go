@@ -298,22 +298,14 @@ func (p *candidatePlannerV3) remuxAudioFacts() {
 	a.firefoxAAC, _ = firefoxMatroskaAACTimingQuirkV3(source, request)
 	a.progressiveCodecConverts = !progressiveCodecOK || a.firefoxAAC != nil
 	a.progressiveConverts = a.progressiveCodecConverts || a.progressiveChannelLimited
-	// A codec the client decodes but MP4 cannot carry keeps its surround, as
-	// many channels as a ceiling allows.
-	a.progressiveAACChannels = aacOutputChannelsV3(request, DeliveryClassProgressiveV3, source.AudioChannels,
-		a.progressiveChannelLimited || progressiveDecodes && !progressiveFitsMP4)
+	a.progressiveAACChannels = aacOutputChannelsV3(request, DeliveryClassProgressiveV3, source.AudioChannels)
 	a.hlsCodecConverts = !hlsCodecOK || a.firefoxAAC != nil
 	a.hlsTranscode = a.hlsCodecConverts || a.hlsChannelLimited
 	a.hlsQuirk, _ = hlsEAC3AudioCorrectionV3(source, request)
 	a.hlsQuirkConverts = a.hlsQuirk != nil && !a.hlsCodecConverts
 	a.hlsConverts = a.hlsTranscode || a.hlsQuirk != nil
-	switch {
-	case a.hlsQuirkConverts:
-		a.hlsAACChannels = aacOutputChannelsV3(request, DeliveryClassHLSV3, source.AudioChannels, false)
-	case a.hlsTranscode:
-		// Non-native codecs keep their surround, as many channels as a
-		// ceiling allows.
-		a.hlsAACChannels = aacOutputChannelsV3(request, DeliveryClassHLSV3, source.AudioChannels, a.hlsChannelLimited || !hlsNativeAudioCodecV3(source.AudioCodec))
+	if a.hlsQuirkConverts || a.hlsTranscode {
+		a.hlsAACChannels = aacOutputChannelsV3(request, DeliveryClassHLSV3, source.AudioChannels)
 	}
 }
 

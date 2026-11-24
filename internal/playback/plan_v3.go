@@ -511,25 +511,18 @@ func stereoDownmixSourceChannelsV3(sourceChannels, targetChannels int, transcode
 }
 
 func audioOnlyAACOutputChannelsV3(request StartRequestV3, source SourceDescriptorV3) int {
-	return aacOutputChannelsV3(request, DeliveryClassProgressiveV3, source.AudioChannels, false)
+	return aacOutputChannelsV3(request, DeliveryClassProgressiveV3, source.AudioChannels)
 }
 
-// aacOutputChannelsV3 picks an encoder-supported AAC layout that does not
-// exceed the active delivery's ceiling. FFmpeg's planned AAC recipes support
-// mono, stereo, and 5.1; an intermediate ceiling therefore falls back from
-// 5.1 to stereo rather than advertising an output the encoder never creates.
-func aacOutputChannelsV3(request StartRequestV3, deliveryClass string, sourceChannels int, preserveSurround bool) int {
-	channels := 2
-	if sourceChannels == 1 {
-		channels = 1
-	} else if preserveSurround && sourceChannels >= 6 {
-		channels = 6
-	}
-	ceiling := deliveryChannelCeilingV3(request, deliveryClass, audioCodecAACV3)
-	if ceiling <= 0 || channels <= ceiling {
-		return channels
-	}
-	if ceiling == 1 {
+// aacOutputChannelsV3 picks the layout of every planned AAC conversion. Any
+// audio the client cannot take as it is becomes stereo AAC, which every client
+// plays: surround is never re-encoded, so a conversion cannot itself fail on a
+// device that overstates its surround support. Surround sources take the
+// dialog-forward downmix (stereoDownmixBoostFilterV3). A mono source stays
+// mono, and so does any source on a delivery whose AAC ceiling is 1. An unknown
+// channel count gets stereo.
+func aacOutputChannelsV3(request StartRequestV3, deliveryClass string, sourceChannels int) int {
+	if sourceChannels == 1 || deliveryChannelCeilingV3(request, deliveryClass, audioCodecAACV3) == 1 {
 		return 1
 	}
 	return 2

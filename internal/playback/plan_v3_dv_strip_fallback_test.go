@@ -88,11 +88,10 @@ func TestPlanPlaybackV3DV81StripFallbackSurvivesMissingHLSAudioConversion(t *tes
 			strip = append(strip, plan)
 		}
 	}
-	// The client decodes TrueHD; only MP4 forced the conversion, so the 7.1
-	// track keeps 5.1 surround.
+	// MP4 cannot carry TrueHD, and every conversion is stereo AAC.
 	if len(strip) != 1 || strip[0].Delivery != DeliveryRemuxProgressiveV3 || strip[0].EffectiveRecipe.AudioCodec != audioCodecAACV3 ||
-		strip[0].EffectiveRecipe.AudioChannels == nil || *strip[0].EffectiveRecipe.AudioChannels != 6 {
-		t.Fatalf("strip plans = %d, want one progressive remux converting TrueHD to AAC 5.1", len(strip))
+		strip[0].EffectiveRecipe.AudioChannels == nil || *strip[0].EffectiveRecipe.AudioChannels != 2 {
+		t.Fatalf("strip plans = %d, want one progressive remux converting TrueHD to stereo AAC", len(strip))
 	}
 	if terminal == nil || terminal.Reason != TerminalAudioConversionUnsupportedV3 {
 		t.Fatalf("terminal = %#v, want the audio conversion cause once every recipe is exhausted", terminal)

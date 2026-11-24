@@ -369,7 +369,7 @@ func (p *candidatePlannerV3) sizeTranscode(setup *transcodeSetupV3, registry *Tr
 	}
 	// A cap or an estimate budget reserves the audio share before the video
 	// is sized, so the stream fits as a whole.
-	setup.audioChannels = aacOutputChannelsV3(in.Request, DeliveryClassHLSV3, source.AudioChannels, true)
+	setup.audioChannels = aacOutputChannelsV3(in.Request, DeliveryClassHLSV3, source.AudioChannels)
 	_, defaultAudioKbps := ResolveAACOutputV3(setup.audioChannels, 0)
 	audioShare := func(budget int) int { return min(defaultAudioKbps, max(64, budget/4)) }
 	budget := quality.BudgetKbps * 95 / 100
@@ -382,9 +382,6 @@ func (p *candidatePlannerV3) sizeTranscode(setup *transcodeSetupV3, registry *Tr
 	}
 	if budget > 0 {
 		setup.audioKbps = audioShare(budget)
-		if _, stereoKbps := ResolveAACOutputV3(2, 0); setup.audioChannels > 2 && setup.audioKbps < stereoKbps {
-			setup.audioChannels = 2
-		}
 		quality.BitrateKbps = min(quality.BitrateKbps, max(budget-setup.audioKbps, 64))
 	}
 	// Encodes stop at the ladder's top class.

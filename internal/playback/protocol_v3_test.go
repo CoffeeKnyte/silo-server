@@ -1815,3 +1815,67 @@ func TestPlanPlaybackV3AudioOnlyRemuxesForeignContainerAndTerminals(t *testing.T
 		t.Fatalf("result = %s", ExplainPlannerResultV3(result))
 	}
 }
+
+func TestAACOutputChannelsV3ConvertsEverythingToStereoOrMono(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		sourceChannels int
+		maxChannels    *int
+		want           int
+	}{
+		{name: "unknown source", sourceChannels: 0, want: 2},
+		{name: "mono source", sourceChannels: 1, want: 1},
+		{name: "stereo source", sourceChannels: 2, want: 2},
+		{name: "5.1 source without a ceiling", sourceChannels: 6, want: 2},
+		{name: "7.1 source under a 5.1 ceiling", sourceChannels: 8, maxChannels: intPointerV3(6), want: 2},
+		{name: "7.1 source under a 7.1 ceiling", sourceChannels: 8, maxChannels: intPointerV3(8), want: 2},
+		{name: "5.1 source under a stereo ceiling", sourceChannels: 6, maxChannels: intPointerV3(2), want: 2},
+		{name: "5.1 source under a mono ceiling", sourceChannels: 6, maxChannels: intPointerV3(1), want: 1},
+		{name: "unset ceiling", sourceChannels: 6, maxChannels: intPointerV3(0), want: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := validStartRequestV3()
+			hls := req.ClientPlaybackContext.Deliveries[DeliveryClassHLSV3]
+			hls.MaxChannels = test.maxChannels
+			req.ClientPlaybackContext.Deliveries[DeliveryClassHLSV3] = hls
+			if got := aacOutputChannelsV3(req, DeliveryClassHLSV3, test.sourceChannels); got != test.want {
+				t.Fatalf("channels = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+func TestPlanPlaybackV3FullTranscodeDownmixesSurroundToStereo(t *testing.T) {
+	for _, maxChannels := range []*int{nil, intPointerV3(6), intPointerV3(8)} {
+		file := detailedFixtureFileV3()
+		file.CodecAudio = "eac3"
+		file.AudioChannels = 6
+		file.VideoTracks[0].VideoRange = "SDR"
+		file.VideoTracks[0].VideoRangeType = "SDR"
+		file.AudioTracks[0] = models.AudioTrack{Codec: "eac3", Channels: 6, Layout: "5.1(side)"}
+
+		req := validStartRequestV3()
+		req.Capabilities.CodecsVideo = []string{"h264"}
+		for class, delivery := range req.ClientPlaybackContext.Deliveries {
+			delivery.VideoCodecs = []string{"h264"}
+			delivery.AudioDecodeCodecs = []string{"aac", "eac3"}
+			delivery.MaxChannels = maxChannels
+			req.ClientPlaybackContext.Deliveries[class] = delivery
+		}
+		result := PlanPlaybackV3(PlannerInputV3{
+			Request: req, RequestedFile: file, EffectiveFile: file, AudioTrackIndex: 0,
+			Settings: PlannerSettingsV3{TranscodeEnabled: true, Allow4KTranscode: true}, Registry: testTransformationRegistryV3(),
+		})
+		if result.Plan == nil || result.PlayMethod != PlayTranscode {
+			t.Fatalf("max_channels=%v: result = %s", maxChannels, ExplainPlannerResultV3(result))
+		}
+		if result.TargetAudioChannels != 2 || result.SourceAudioChannels != 6 ||
+			result.Plan.EffectiveRecipe.AudioChannels == nil || *result.Plan.EffectiveRecipe.AudioChannels != 2 ||
+			result.Plan.EffectiveRecipe.AudioLayout != "stereo" {
+			t.Fatalf("max_channels=%v: target=%d source=%d recipe=%#v", maxChannels, result.TargetAudioChannels, result.SourceAudioChannels, result.Plan.EffectiveRecipe)
+		}
+		if !IsAudioToAACStereoDownmixV3(result.SourceAudioChannels, result.TargetAudioCodec, result.TargetAudioChannels) {
+			t.Fatalf("max_channels=%v: transcode does not select the stereo downmix", maxChannels)
+		}
+	}
+}
