@@ -2693,6 +2693,9 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		}
 		source.HLSRemuxMPEGTS = compatWebOSDVMPEGTS(r.UserAgent(), source) || compatRokuMPEGTS(r.UserAgent(), profile, source) ||
 			source.hlsRemuxInTS && compatHLSCopiesVideo(source) && !source.DVStripToHDR10
+		// A bitmap subtitle that would burn in forces a video encode; a text
+		// track in the same language shows it without one.
+		compatReplaceBitmapSubtitle(&source, profile, downloaded, req.AlwaysBurnInSubtitleWhenTranscoding)
 		applyCompatSubtitleDelivery(&source, profile, req.AlwaysBurnInSubtitleWhenTranscoding)
 		applyCompatDownloadedSubtitleDelivery(&source, profile, downloaded)
 		// Only a copy stream is served from a keyframe playlist; subtitle

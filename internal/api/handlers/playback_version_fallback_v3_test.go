@@ -286,3 +286,60 @@ func TestHandleStartPlaybackV3DeclinesCheaperVersionInAnotherAudioLanguage(t *te
 		t.Fatalf("response = %#v, want the requested file so the audio language survives", response)
 	}
 }
+
+// bitmapSubtitleSource is a file the client cannot show its embedded PGS track
+// on without burn-in, requested with that track selected.
+func bitmapSubtitleSource(t *testing.T, externals ...models.ExternalSubtitle) (*models.MediaFile, playback.StartRequestV3) {
+	t.Helper()
+	source := v3HandlerFixtureFile(t)
+	source.Bitrate = 20_000
+	source.VideoTracks = append([]models.VideoTrack(nil), source.VideoTracks...)
+	source.VideoTracks[0].Bitrate = 20_000
+	source.ExternalSubtitles = externals
+	source.SubtitleTracks = []models.SubtitleTrack{{Index: 3, Codec: "hdmv_pgs_subtitle", Language: "en", Title: "SDH"}}
+	request := versionFallbackRequest()
+	for class, delivery := range request.ClientPlaybackContext.Deliveries {
+		delivery.Subtitles.SidecarText = true
+		request.ClientPlaybackContext.Deliveries[class] = delivery
+	}
+	index := len(externals)
+	request.SubtitleTrackIndex = &index
+	request.SubtitleTrackID = playback.TrackIDV3(source.ID, "subtitle", index)
+	return source, request
+}
+
+// A same-language text track stands in for a PGS pick that would otherwise be
+// burned in, so the video is not re-encoded. Without one the burn-in stays:
+// the viewer keeps the subtitle they chose.
+func TestHandleStartPlaybackV3BitmapSubtitleUsesSameLanguageText(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		sidecar      bool
+		encodes      bool
+		wantSubtitle playback.SubtitleModeV3
+		wantEncode   bool
+	}{
+		{name: "same-language text on the file", sidecar: true, wantSubtitle: playback.SubtitleRenderV3},
+		{name: "no text keeps the burn-in", wantSubtitle: playback.SubtitleBurnInV3, wantEncode: true},
+		{name: "a video re-encoded anyway keeps the picked subtitle", sidecar: true, encodes: true, wantSubtitle: playback.SubtitleBurnInV3, wantEncode: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var externals []models.ExternalSubtitle
+			if tc.sidecar {
+				externals = append(externals, models.ExternalSubtitle{Path: writePlaybackTestMediaFile(t, "movie.en.sdh.srt"), Language: "en", Format: "srt", HearingImpaired: true})
+			}
+			source, request := bitmapSubtitleSource(t, externals...)
+			if tc.encodes {
+				source.CodecVideo, source.VideoTracks[0].Codec = "vc1", "vc1"
+			}
+			response := startVersionFallbackPlayback(t, versionFallbackHandler(t, source), request)
+			plan := response.PlaybackPlan
+			if plan == nil {
+				t.Fatalf("terminal = %#v, want a plan", response.Terminal)
+			}
+			if plan.Subtitle.Mode != tc.wantSubtitle || (plan.Delivery == playback.DeliveryTranscodeHLSV3) != tc.wantEncode {
+				t.Fatalf("subtitle = %q delivery = %q", plan.Subtitle.Mode, plan.Delivery)
+			}
+		})
+	}
+}

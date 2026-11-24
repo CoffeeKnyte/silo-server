@@ -66,6 +66,69 @@ func postPlaybackInfoSources(t *testing.T, handler *PlaybackHandler, route, body
 	return response
 }
 
+func TestPlaybackInfoAvoidsBitmapBurnIn(t *testing.T) {
+	sdhSidecar := catalog.VersionSubtitleTrack{Index: 4, Codec: "srt", Language: "en", External: true, HearingImpaired: true}
+	copySubtitle := catalog.VersionSubtitleTrack{Index: 2, Codec: "subrip", Language: "en", Title: "SDH"}
+	const pgsIndex = 3
+	for _, tc := range []struct {
+		name         string
+		versions     []catalog.FileVersion
+		pin          bool
+		wantFile     int
+		wantSubtitle int
+		wantBurnIn   bool
+	}{
+		{
+			name:     "same-language sidecar replaces the requested PGS",
+			versions: []catalog.FileVersion{versionFallbackRemux(sdhSidecar), versionFallbackCopy(copySubtitle)},
+			wantFile: versionFallbackRemuxID, wantSubtitle: 4,
+		},
+		{
+			name:     "cheaper version with text goes first",
+			versions: []catalog.FileVersion{versionFallbackRemux(), versionFallbackCopy(copySubtitle)},
+			wantFile: versionFallbackCopyID, wantSubtitle: 2,
+		},
+		{
+			name:     "a pinned client is moved too",
+			versions: []catalog.FileVersion{versionFallbackRemux(), versionFallbackCopy(copySubtitle)},
+			pin:      true,
+			wantFile: versionFallbackCopyID, wantSubtitle: 2,
+		},
+		{
+			name:     "no text anywhere keeps the burn-in",
+			versions: []catalog.FileVersion{versionFallbackRemux()},
+			wantFile: versionFallbackRemuxID, wantSubtitle: pgsIndex, wantBurnIn: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, route := versionFallbackHandler(t, nil, tc.versions...)
+			pin := ""
+			if tc.pin {
+				pin = `"MediaSourceId":"` + handler.codec.EncodeIntID(EncodedIDMediaSource, versionFallbackRemuxID) + `",`
+			}
+			response := postPlaybackInfoSources(t, handler, route, `{`+pin+`"SubtitleStreamIndex":3,"MaxStreamingBitrate":120000000,`+versionFallbackProfile+`}`)
+			first := response.MediaSources[0]
+			if want := handler.codec.EncodeIntID(EncodedIDMediaSource, int64(tc.wantFile)); !mediaSourceIDsEqual(first.ID, want) {
+				t.Fatalf("first source = %s, want file %d", first.ID, tc.wantFile)
+			}
+			_, source, ok := handler.playbackStore.FindByRoute("token-1", first.ID)
+			if !ok || source == nil {
+				t.Fatalf("source %s was not stored", first.ID)
+			}
+			selected := -1
+			if index := effectiveCompatSubtitleStreamIndex(*source); index != nil {
+				selected = *index
+			}
+			if selected != tc.wantSubtitle || source.SubtitleBurnIn != tc.wantBurnIn {
+				t.Fatalf("subtitle = %d burn-in = %v, want %d and %v", selected, source.SubtitleBurnIn, tc.wantSubtitle, tc.wantBurnIn)
+			}
+			if !tc.wantBurnIn && !compatHLSCopiesVideo(*source) {
+				t.Fatalf("source re-encodes video: %+v", source)
+			}
+		})
+	}
+}
+
 // A device that can already play the larger version keeps it: only a re-encode
 // earns the cheaper version the front of the list.
 func TestPlaybackInfoKeepsAVersionThatPlaysWithoutAnEncode(t *testing.T) {

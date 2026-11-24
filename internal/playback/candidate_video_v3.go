@@ -40,6 +40,9 @@ type videoFactsV3 struct {
 	// floorSkipped is the quality reduction the direct-play floor skipped for
 	// the copy routes; an encode still targets it (encodeQualityV3).
 	floorSkipped *QualityResultV3
+	// subtitleReplaced means a text track stands in for a bitmap subtitle
+	// that every delivery would have burned in.
+	subtitleReplaced bool
 }
 
 // remuxAudioFactsV3 is the one audio decision of each copy-remux delivery.
@@ -131,6 +134,19 @@ func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
 		return refusalV3(terminalPlannerResultV3(TerminalDVConversionUnsupportedV3,
 			"This source's Dolby Vision metadata cannot be removed cleanly, and this device cannot play the source as it is.", false))
 	}
+	// A text track in the same language stands in for a bitmap subtitle only
+	// when the burn-in is all that forces the encode: a video re-encoded anyway
+	// keeps the subtitle the viewer picked.
+	if f.videoOK && f.anyCopyRange() && !f.quality.RequiresTranscode {
+		if replacement, ok := textSubtitleForBitmapBurnInV3(file, p.input, f.subtitle, f.remuxSubtitle, f.hlsSubtitle); ok {
+			p.input.Request = replacement.request
+			f.subtitle, f.remuxSubtitle, f.hlsSubtitle = replacement.original, replacement.remux, replacement.hls
+			f.originalSubtitleOK = f.subtitle.Terminal == nil && !f.subtitle.RequiresBurn
+			f.remuxSubtitleOK = f.remuxSubtitle.Terminal == nil && !f.remuxSubtitle.RequiresBurn
+			f.hlsSubtitleOK = f.hlsSubtitle.Terminal == nil && !f.hlsSubtitle.RequiresBurn
+			f.subtitleReplaced = true
+		}
+	}
 	p.videoBase(videoClaims, passthrough, stripUnsupported)
 	if !routeVideoMetadataCompleteV3(source) {
 		return refusalV3(terminalPlannerResultV3("source_metadata_incomplete", "The source is missing video metadata required for a validated playback route.", true))
@@ -221,6 +237,9 @@ func (p *candidatePlannerV3) videoBase(videoClaims VideoClaimsV3, passthrough, s
 	base.Subtitle.Inventory = BuildSubtitleInventoryV3(p.file, p.input.AdditionalSubtitles)
 	if f.subtitle.Degraded {
 		base.DegradationWarnings = append(base.DegradationWarnings, SubtitleTrackUnavailableWarningV3())
+	}
+	if f.subtitleReplaced {
+		base.DegradationWarnings = append(base.DegradationWarnings, SubtitleReplacedWarningV3())
 	}
 	if p.source.DynamicRange == DynamicRangeHDRUnknownV3 && (f.rangeOK || f.clientManagedRange) {
 		base.DegradationWarnings = append(base.DegradationWarnings, DegradationWarningV3{Code: "hdr_range_assumed_hdr10", Message: "The source is flagged HDR without precise range metadata; playback treats it as HDR10 unless the client resolves a more precise presentation."})

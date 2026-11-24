@@ -201,6 +201,61 @@ func requestedSubtitleIndexV3(file *models.MediaFile, request StartRequestV3) (i
 	return ordinal, true
 }
 
+// bitmapReplacementV3 is the request and per-delivery policies after a bitmap
+// selection was replaced by a text track.
+type bitmapReplacementV3 struct {
+	request              StartRequestV3
+	original, remux, hls SubtitlePolicyResultV3
+}
+
+// textSubtitleForBitmapBurnInV3 stands a same-language text track in for a
+// bitmap subtitle that every delivery would burn in: drawing an image subtitle
+// into the picture forces a full video encode for a track the viewer only
+// reads. The match keeps the forced state (MatchTextSubtitle). The replacement
+// holds for the whole plan, so every delivery addresses one track. A file
+// without such a track keeps the burn-in. The caller asks only when the video
+// could otherwise be copied.
+func textSubtitleForBitmapBurnInV3(file *models.MediaFile, input PlannerInputV3, policies ...SubtitlePolicyResultV3) (bitmapReplacementV3, bool) {
+	if len(policies) != 3 {
+		return bitmapReplacementV3{}, false
+	}
+	for _, policy := range policies {
+		if !policy.RequiresBurn || !NeedsBurnIn(policy.Codec) {
+			return bitmapReplacementV3{}, false
+		}
+	}
+	bitmap := policies[0].SelectedIndex
+	var want SubtitleChoice
+	choices := SubtitleChoicesFromFileV3(file, input.AdditionalSubtitles)
+	for _, choice := range choices {
+		if choice.Index == bitmap {
+			want = choice
+		}
+	}
+	index := MatchTextSubtitle(want, choices)
+	if index < 0 {
+		return bitmapReplacementV3{}, false
+	}
+	request := input.Request
+	request.SubtitleTrackIndex = &index
+	request.SubtitleTrackID = TrackIDV3(file.ID, trackKindSubtitleV3, index)
+	resolve := func(deliveryClass string) SubtitlePolicyResultV3 {
+		return ResolveSubtitlePolicyV3(file, request, input.Settings.TranscodeEnabled, deliveryClass, input.AdditionalSubtitles, input.AudioTrackIndex, input.SubtitleTrackFacts)
+	}
+	replacement := bitmapReplacementV3{
+		request:  request,
+		original: resolve(DeliveryClassOriginalHTTPV3),
+		remux:    resolve(DeliveryClassProgressiveV3),
+		hls:      resolve(DeliveryClassHLSV3),
+	}
+	for _, policy := range []SubtitlePolicyResultV3{replacement.original, replacement.remux, replacement.hls} {
+		if policy.Terminal == nil && !policy.RequiresBurn {
+			return replacement, true
+		}
+	}
+	return bitmapReplacementV3{}, false
+}
+
 // subtitleEntryAtCombinedIndexV3 resolves a combined ordinal through the same
 // three inventory ranges the plan publishes while retaining the stable row ID
 // of a downloaded subtitle for frozen seek recipes.

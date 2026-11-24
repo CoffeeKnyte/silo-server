@@ -107,6 +107,41 @@ func compatSelectedSubtitle(source PlaybackMediaSource, downloaded []subtitles.D
 	return choices[position], true
 }
 
+// compatBitmapBurnIn reports a source whose selected bitmap subtitle can only be
+// shown by burning it in. A client that embeds it while direct playing renders
+// it itself.
+func compatBitmapBurnIn(source PlaybackMediaSource, downloaded []subtitles.DownloadedSubtitle) bool {
+	selected, ok := compatSelectedSubtitle(source, downloaded)
+	return ok && playback.NeedsBurnIn(selected.Codec) && !source.SupportsDirectPlay
+}
+
+// compatReplaceBitmapSubtitle selects a text track in the same language when the
+// selected bitmap subtitle would need burn-in, and the text track has a route.
+// Jellyfin clients keep the track list they were given, so a request for the
+// bitmap track simply plays the text track.
+func compatReplaceBitmapSubtitle(source *PlaybackMediaSource, profile DeviceProfile, downloaded []subtitles.DownloadedSubtitle, alwaysBurn bool) {
+	deliver := func(candidate PlaybackMediaSource) PlaybackMediaSource {
+		applyCompatSubtitleDelivery(&candidate, profile, alwaysBurn)
+		applyCompatDownloadedSubtitleDelivery(&candidate, profile, downloaded)
+		return candidate
+	}
+	if !compatBitmapBurnIn(deliver(*source), downloaded) {
+		return
+	}
+	want, _ := compatSelectedSubtitle(*source, downloaded)
+	index := playback.MatchTextSubtitle(want, compatSubtitleChoices(compatSubtitleCandidates(source.Version, downloaded)))
+	if index < 0 {
+		return
+	}
+	replaced := *source
+	replaced.SelectedSubtitleStreamIndex = intPtr(index)
+	// Only when that removes the video encode: a video re-encoded anyway keeps
+	// the subtitle the viewer picked.
+	if delivered := deliver(replaced); !compatSourceEncodes(delivered) {
+		source.SelectedSubtitleStreamIndex = intPtr(index)
+	}
+}
+
 // compatSourceEncodes reports a source that plays only by re-encoding video.
 func compatSourceEncodes(source PlaybackMediaSource) bool {
 	if source.SupportsDirectPlay || source.SupportsDirectStream {

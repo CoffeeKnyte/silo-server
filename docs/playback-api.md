@@ -256,6 +256,11 @@ language is never taken; which file a transcode uses stays with
 `playback.prefer_lower_version_transcode`. `allow_alternate_versions: false`
 keeps the pinned file even when it re-encodes.
 
+An image subtitle (PGS, VobSub) that every delivery would burn in is replaced by
+a text subtitle in the same language and forced state on the same file, with a
+warning, when that removes the video encode. A file without one, or a video
+re-encoded for another reason, keeps the burn-in.
+
 When an administrator sets a positive bitrate limit for the stream's location
 (local or remote), a new start allows the original file only when its probed
 bitrate fits. Otherwise the server plans

@@ -356,6 +356,12 @@ func SubtitleNotShownWarningV3() DegradationWarningV3 {
 	return DegradationWarningV3{Code: DegradationWarningSubtitleTrackUnavailableV3, Message: "The selected subtitle cannot be shown on this file; playing without it."}
 }
 
+// SubtitleReplacedWarningV3 reports a bitmap subtitle shown as a text track in
+// the same language, because showing the bitmap would have re-encoded the video.
+func SubtitleReplacedWarningV3() DegradationWarningV3 {
+	return DegradationWarningV3{Code: DegradationWarningSubtitleTrackUnavailableV3, Message: "The selected subtitle was replaced by a text subtitle in the same language."}
+}
+
 // ServerFeaturesV3 returns the complete feature set advertised by protocol-v3
 // capability and decision responses. A fresh slice prevents callers from
 // mutating the shared contract.
