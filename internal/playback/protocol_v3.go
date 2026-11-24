@@ -493,7 +493,7 @@ const (
 
 	TransformationVideoToH264RecipeVersionV3     = "2"
 	TransformationVideoToHEVCRecipeVersionV3     = "1"
-	TransformationAudioToAACRecipeVersionV3      = "4"
+	TransformationAudioToAACRecipeVersionV3      = "5"
 	TransformationAudioToEAC3RecipeVersionV3     = "1"
 	TransformationAudioToAC3RecipeVersionV3      = "1"
 	TransformationHDRToSDRToneMapRecipeVersionV3 = "1"

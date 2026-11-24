@@ -175,8 +175,8 @@
         "outcome": "playable",
         "delivery": "server_transcode_hls",
         "decision_reason": "quality_auto_source",
-        "plan_id": "plan:176744988a004fd5f2230c221961c41a",
-        "plan_attempt_key": "v3:d1ecc0d9511b83b8",
+        "plan_id": "plan:74bda3a95b80da5fd8a111c8e3716926",
+        "plan_attempt_key": "v3:53d36863b91559d3",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -218,7 +218,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]
@@ -1946,8 +1946,8 @@
         "outcome": "playable",
         "delivery": "server_transcode_hls",
         "decision_reason": "quality_fixed_rung",
-        "plan_id": "plan:f12311eb7ac696c8bbeeab6c135b4225",
-        "plan_attempt_key": "v3:315d40199ceb0333",
+        "plan_id": "plan:67a22b86127ca701aa36c89fdf989f76",
+        "plan_attempt_key": "v3:2d62969c2abb98b4",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -1989,7 +1989,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]
@@ -2678,8 +2678,8 @@
         "outcome": "playable",
         "delivery": "server_transcode_hls",
         "decision_reason": "quality_fixed_rung",
-        "plan_id": "plan:1aae8ad82720984fbc14c38de3a5485b",
-        "plan_attempt_key": "v3:78825f13a334a7ed",
+        "plan_id": "plan:b71385be42e5e9c7810f177d868a7773",
+        "plan_attempt_key": "v3:0a9b836a3a5e9a76",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -2721,7 +2721,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]
@@ -3969,8 +3969,8 @@
         "outcome": "playable",
         "delivery": "server_transcode_hls",
         "decision_reason": "quality_fixed_rung",
-        "plan_id": "plan:e302dcdd4f94f3c3027c7603de66c0a5",
-        "plan_attempt_key": "v3:b1ff9bc2e47e341e",
+        "plan_id": "plan:41be81a604018d8113cfe81a547c726a",
+        "plan_attempt_key": "v3:2385a04456dd542b",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -4012,7 +4012,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]
@@ -4308,8 +4308,8 @@
         "outcome": "playable",
         "delivery": "server_remux_progressive",
         "decision_reason": "audio_adaptation",
-        "plan_id": "plan:4f78d95e9fdd6e085ec79506894da894",
-        "plan_attempt_key": "v3:4979cff59d1f3068",
+        "plan_id": "plan:19bded3d72ae93ac6311bb9e33a5426f",
+        "plan_attempt_key": "v3:d4fe29d9907a6c00",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -4343,7 +4343,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]
@@ -5284,8 +5284,8 @@
         "outcome": "playable",
         "delivery": "server_transcode_hls",
         "decision_reason": "subtitle_burn_in_required",
-        "plan_id": "plan:c42d17216c7049e49c5453bc2f21cfe5",
-        "plan_attempt_key": "v3:7ec0846b12cc97a6",
+        "plan_id": "plan:61b0d9edf6182275d4c5fde471e3789a",
+        "plan_attempt_key": "v3:31fa7adf032b2957",
         "selected_tracks": {
           "audio": {
             "id": "file:42:audio:0",
@@ -5347,7 +5347,7 @@
           {
             "name": "audio_to_aac",
             "executor": "server",
-            "recipe_version": "4",
+            "recipe_version": "5",
             "validated_claims": [
               "audio_decode"
             ]

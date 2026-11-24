@@ -338,7 +338,7 @@ func TestNormalizeTranscodeOptsVideoToolboxHonorsCallerDeadline(t *testing.T) {
 }
 
 func TestAppendAudioArgsNormalizesEveryAACEncodeAndBoostsOnlySurroundToStereo(t *testing.T) {
-	const boostFilter = "aresample=out_chlayout=stereo:async=1,alimiter=level_in=2:limit=0.794328235:attack=5:release=50:level=false:latency=true"
+	const boostFilter = "aresample=out_chlayout=5.1(side):async=1,pan=stereo|FL<FC+0.5*FL+0.35*SL|FR<FC+0.5*FR+0.35*SR,alimiter=level_in=2.6:limit=0.794328235:attack=5:release=50:level=false:latency=true"
 	const normalizeFilter = "aresample=async=1"
 	tests := []struct {
 		name           string

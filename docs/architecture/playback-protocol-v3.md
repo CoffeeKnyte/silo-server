@@ -2560,7 +2560,7 @@ A transformation is a named, versioned media operation with claims attached.
 
 | Name | Executor | Recipe version | Promises | Claims |
 | --- | --- | --- | --- | --- |
-| `audio_to_aac` | `server` | `4` | — | `audio_decode` |
+| `audio_to_aac` | `server` | `5` | — | `audio_decode` |
 | `video_to_h264` | `server` | `2` | `sdr` output | `h264_decode` |
 | `video_to_hevc` | `server` | `1` | `sdr` output | `hevc_decode` |
 | `hdr_to_sdr_tonemap` | `server` | `1` | limited-range BT.709 `sdr` output with HDR metadata removed | `hdr_metadata_removed`, `sdr_bt709_output` |
@@ -2653,13 +2653,14 @@ a device quirk), so a conversion cannot fail on a device that overstates its
 surround support. A mono source, or any source on a delivery whose
 `max_channels` is 1, produces mono.
 
-`audio_to_aac` recipe version 4 treats the selected source channel count as a
-byte-affecting input, as version 2 began doing, and passes every AAC encode,
-remuxes included, through `aresample=async=1` so it keeps a continuous sample
-clock (version 3 did this for the stereo downmix only). When a source with more than two channels is encoded to
-stereo, FFmpeg first rematrixes it to stereo, then applies up to 6 dB of input
-gain through a limiter with a -2 dBFS sample ceiling. Mono output, stereo
-sources, and copied audio do not use the boost.
+`audio_to_aac` treats the selected source channel count as a byte-affecting
+input. Recipe version 5 converts a source with more than two channels with a
+dialog-forward downmix: FFmpeg rematrixes the source to 5.1, weights the
+center channel at twice the fronts and about three times the surrounds, drops
+LFE, renormalizes so the sum cannot clip, and then applies +8.3 dB of input
+gain through a limiter with a -2 dBFS sample ceiling. Stereo and mono sources
+and copied audio do not use the downmix. Every AAC encode, remuxes included,
+passes through `aresample=async=1` so it keeps a continuous sample clock.
 
 The server registers no surround audio output. Every adapted track is AAC
 stereo, the one output every client decodes: E-AC-3 and AC-3 5.1 play only on a
@@ -2725,7 +2726,7 @@ tone-map smoke probe is lazy and cached by binary, backend, and device:
 | --- | --- |
 | `server_dv7_to_hdr10` | `ffmpeg -bsfs` contains `dovi_rpu` and `filter_units` |
 | `server_dv7_to_dv81` | `ffmpeg -bsfs` contains `filter_units` |
-| `audio_to_aac` | `ffmpeg -encoders` contains an `aac` encoder and bounded silent-frame smoke tests execute the exact timestamp-normalisation graph (stereo input) and stereo-downmix limiter graph (5.1 input) |
+| `audio_to_aac` | `ffmpeg -encoders` contains an `aac` encoder and bounded silent-frame smoke tests execute the exact timestamp-normalisation graph (stereo input) and dialog-downmix limiter graph (5.1 input) |
 | `video_to_h264` | `ffmpeg -encoders` contains any of `libx264`, `h264_qsv`, `h264_vaapi`, `h264_nvenc`, `h264_videotoolbox` |
 | `video_to_hevc` | `ffmpeg -encoders` contains `libx265` and a bounded one-frame `libx265` 8-bit SDR encode succeeds; the transcode backend probe validates a hardware HEVC encoder before that backend is selected |
 | `hdr_to_sdr_tonemap` | A bounded decode → BT.709 H.264 encode succeeds for the advertised PQ, BT.2100 HLG, legacy HLG, BT.709 SDR-base, and/or BT.2020 SDR-base source kinds on the real software, VAAPI/QSV, or NVENC executor. The Dolby Vision kind is smoke-tested only on executors whose filter applies an RPU (`tonemapx`, `tonemap_opencl`, `tonemap_cuda`, each run with `apply_dovi=1`), and the full-range PQ kind only on the software executor (`tonemapx` or the Hable fallback) |

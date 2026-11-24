@@ -45,8 +45,8 @@
       "expires_at": "2030-01-07T23:55:00Z"
     },
     "protocol_version": 3,
-    "plan_id": "plan:8073c5f83783e6c0fc7a64ea003044b7",
-    "plan_attempt_key": "v3:6506134166018136",
+    "plan_id": "plan:e80658c433cf15f4ec0bdc8dea2a34f6",
+    "plan_attempt_key": "v3:352976b66ccebdc8",
     "session_id": "11111111-1111-4111-8111-111111111111",
     "expires_at": "2030-01-01T00:00:00Z",
     "delivery": "server_transcode_hls",
@@ -118,7 +118,7 @@
       {
         "name": "audio_to_aac",
         "executor": "server",
-        "recipe_version": "4",
+        "recipe_version": "5",
         "validated_claims": [
           "audio_decode"
         ]

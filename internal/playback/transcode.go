@@ -3202,14 +3202,24 @@ func IsAudioToAACStereoDownmixV3(sourceChannels int, targetCodecAudio string, ta
 
 const (
 	aacTimestampNormalizeFilterV3 = "aresample=async=1"
-	stereoDownmixBoostFilterV3    = "aresample=out_chlayout=stereo:async=1,alimiter=level_in=2:limit=0.794328235:attack=5:release=50:level=false:latency=true"
+	stereoDownmixBoostFilterV3    = "aresample=out_chlayout=5.1(side):async=1,pan=stereo|FL<FC+0.5*FL+0.35*SL|FR<FC+0.5*FR+0.35*SR,alimiter=level_in=2.6:limit=0.794328235:attack=5:release=50:level=false:latency=true"
 )
 
-// appendStereoDownmixBoostArgs applies the playback downmix policy only after
-// the source is explicitly rematrixed to stereo. The order matters: limiting
-// the source channels before FFmpeg sums them would still allow the final
-// stereo signal to clip. The limiter's input gain is +6.0206 dB; its -2 dBFS
-// sample ceiling leaves headroom for lossy-codec and inter-sample overshoot.
+// appendStereoDownmixBoostArgs applies the dialog-forward downmix policy.
+// The source is first rematrixed to 5.1 so every surround layout (quad, 6.1,
+// 7.1, ...) reaches pan with the channel names it expects. pan then weights
+// the center channel, where film and TV mixes carry dialog, at twice the
+// fronts and roughly three times the surrounds, and drops LFE; FFmpeg's
+// default downmix mixes the center 3 dB below the fronts. The '<' renormalizes each
+// output row so the sum cannot clip. Measured on a single active channel,
+// dialog lands where FFmpeg's default downmix put it, while fronts sit 6 dB
+// and surrounds 9 dB below it (the default put fronts 3 dB above dialog and
+// surrounds level with it).
+//
+// The limiter runs last: limiting the source channels before they are summed
+// would still allow the stereo signal to clip. Its input gain of +8.3 dB
+// restores the level the renormalization removes, and its -2 dBFS sample
+// ceiling leaves headroom for lossy-codec and inter-sample overshoot.
 // async=1 enables FFmpeg's timestamp-matching fill/trim behavior while
 // retaining the source clock and first packet timestamp. On the affected
 // inputs, the resulting fixed-duration AAC packets no longer carry the small

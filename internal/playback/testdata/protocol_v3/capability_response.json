@@ -32,7 +32,7 @@
     {
       "name": "audio_to_aac",
       "executor": "server",
-      "recipe_version": "4",
+      "recipe_version": "5",
       "validated_claims": [
         "audio_decode"
       ]
