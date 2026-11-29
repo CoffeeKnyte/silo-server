@@ -144,6 +144,10 @@ type SessionManagerInterface interface {
 	SetTranscodeNodeURL(sessionID, url string) error
 	BeginTransport(sessionID string) error
 	EndTransport(sessionID string) error
+	// TouchPlayback records an HLS segment served or relayed for the session:
+	// playback progress that keeps its stream slot (see
+	// playback.SessionManager.TouchPlayback).
+	TouchPlayback(sessionID string, segment int) (bool, error)
 }
 
 // playbackLimitsReader reads the account limits session admission enforces.
