@@ -148,6 +148,9 @@ type SessionManagerInterface interface {
 	// playback progress that keeps its stream slot (see
 	// playback.SessionManager.TouchPlayback).
 	TouchPlayback(sessionID string, segment int) (bool, error)
+	// TouchPosition records a report that shows playback moving, for a client
+	// that already has all its media (see playback.SessionManager.TouchPosition).
+	TouchPosition(sessionID string, report playback.PositionReport) (bool, error)
 }
 
 // playbackLimitsReader reads the account limits session admission enforces.
