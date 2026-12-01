@@ -745,7 +745,7 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
 		if err := h.sessionMgr.BeginTransport(playSession.UpstreamSessionID); err == nil {
 			upstreamSessionID := playSession.UpstreamSessionID
 			w = httpstream.NotifyDelivery(w, r, func() {
-				_, _ = h.sessionMgr.TouchPlayback(upstreamSessionID, playback.WholeStream)
+				h.sessionMgr.TouchPlayback(upstreamSessionID, playback.WholeStream)
 			})
 			defer func() {
 				_ = h.sessionMgr.EndTransport(upstreamSessionID)
@@ -1236,7 +1236,7 @@ func (h *PlaybackHandler) HandleHLSSegment(w http.ResponseWriter, r *http.Reques
 	if requestedSegment >= 0 {
 		upstreamSessionID := playSession.UpstreamSessionID
 		w = httpstream.NotifyDelivery(w, r, func() {
-			_, _ = h.sessionMgr.TouchPlayback(upstreamSessionID, requestedSegment)
+			h.sessionMgr.TouchPlayback(upstreamSessionID, requestedSegment)
 		})
 	}
 	playSession, err := h.prepareCompatSegmentRecipe(r.Context(), playSession, *source)
