@@ -2089,3 +2089,7 @@
 ./internal/api/handlers TestAvatarProfileUpdateEventsFollowTheLockDB
 ./internal/api/handlers TestAvatarDeletesOutlastTheHoldBoundDB
 ./internal/api/handlers TestUnchangedAvatarSaveTakesNoLockDB
+# A Jellyfin watched list counts its exact TotalRecordCount in one statement once
+# the page is full, and the total and every page match hydrating the whole
+# history: a restricted profile never counts a title it cannot see.
+./internal/jellycompat TestPlayedListTotalMatchesFullWalkDB
