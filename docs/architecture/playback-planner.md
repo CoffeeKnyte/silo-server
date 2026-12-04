@@ -56,6 +56,12 @@ Each one is commented where it is implemented.
   does not. Copy routes then come first as usual, an audio-converting remux
   runs over the server cap, and an encode still needed for another reason
   targets the reduction the floor skipped (`direct_play_floor_v3.go`).
+- **Soft direct-play floor.** The same sources up to 40,000 kbps get the same
+  treatment on the native planner while `softFloorAppliesV3` holds: no
+  `observed_rebuffer` estimate (a stall just reported, or the connection's
+  learned limit), no client cap under 10,000 kbps, no compound rung from the
+  menu, and no administrator cap below the source. jellycompat has no stall
+  signal and keeps the 12,000 kbps floor only.
 - **Server cap.** When the source must be encoded to fit the cap, only
   encoding candidates exist, and a refusal is renamed
   `bitrate_policy_unavailable`, keeping `retryable`.

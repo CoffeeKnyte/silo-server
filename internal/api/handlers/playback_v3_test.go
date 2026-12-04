@@ -4834,9 +4834,9 @@ func TestReplanPlaybackV2SidecarChangeReusesCopyHLSTransport(t *testing.T) { //n
 
 func TestReplanPlaybackV2FailureRecoveryPreservesOmittedQuality(t *testing.T) {
 	file := v3HandlerFixtureFile(t)
-	// Above the direct-play floor, so the 720p preference is an encode.
-	file.Bitrate = 14_000
-	file.VideoTracks[0].Bitrate = 14_000
+	// Above the soft direct-play floor, so the 720p preference is an encode.
+	file.Bitrate = 45_000
+	file.VideoTracks[0].Bitrate = 45_000
 	manager := playback.NewSessionManager(0, 0)
 	handler := newKeyedPlaybackHandler(manager, testPlaybackFileResolver{file: file})
 	handler.SettingsRepo = &mutablePlaybackSettingsV3{values: map[string]string{"transcode_enabled": "true", "allow_4k_transcode": "true"}}
@@ -5266,7 +5266,10 @@ func TestPlaybackV2EditionAliasFallback(t *testing.T) {
 					{Name: playback.TransformationAudioToAACV3, RecipeVersion: playback.TransformationAudioToAACRecipeVersionV3, Available: true},
 				}))
 				if mode == "start" || mode == "pinned" {
+					// A stall: an estimate alone would leave both originals
+					// under the soft direct-play floor.
 					f.startRequest.BandwidthEstimateKbps = new(bandwidthEstimateKbps)
+					f.startRequest.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
 				}
 				if mode == "pinned" {
 					f.startRequest.AllowAlternateVersions = new(false)
@@ -5328,7 +5331,7 @@ func TestPlaybackV2EditionAliasFallback(t *testing.T) {
 			}
 			recovered := f.startRequest
 			recovered.PlaybackAttemptID = "edition-alias-recovered"
-			recovered.FileID, recovered.BandwidthEstimateKbps = preference.FileID, nil
+			recovered.FileID, recovered.BandwidthEstimateKbps, recovered.BandwidthEstimateSource = preference.FileID, nil, ""
 			response := startPlaybackDecisionV2(t, f.handler, marshalV3StartRequest(t, recovered))
 			if response.PlaybackPlan == nil || response.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
 				t.Fatalf("fresh start after bandwidth recovery did not use the requested 4K file: %+v", response)

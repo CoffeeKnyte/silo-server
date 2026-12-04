@@ -121,7 +121,8 @@ func TestServerBitrateCapPolicy(t *testing.T) {
 		// 142 kbps over six channels sounds worse than stereo.
 		{name: "downmixes 5.1 under a low limit", cap: 600, mutate: []func(*PlannerInputV3){surround}, maxTotal: 570, channels: 2},
 		{name: "unknown source total requires transcode", cap: 14_000, mutate: []func(*PlannerInputV3){sourceBitrates(0, 13_900)}, method: PlayTranscode},
-		{name: "lower client cap against the source total", cap: 14_000, mutate: []func(*PlannerInputV3){sourceBitrates(13_300, 12_800), clientCap(13_000)}, method: PlayTranscode, maxTotal: 12_350},
+		// A client cap under 10 Mbps is a data-saving choice the soft floor yields to.
+		{name: "lower client cap against the source total", cap: 14_000, mutate: []func(*PlannerInputV3){sourceBitrates(13_300, 12_800), clientCap(9_000)}, method: PlayTranscode, maxTotal: 8_550},
 		{name: "fails closed without transcode", cap: 4_000, mutate: []func(*PlannerInputV3){func(input *PlannerInputV3) {
 			delete(input.Request.ClientPlaybackContext.Deliveries, DeliveryClassHLSV3)
 		}}, terminal: TerminalBitratePolicyUnavailableV3},

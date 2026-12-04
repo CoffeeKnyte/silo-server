@@ -10,6 +10,21 @@ import "github.com/Silo-Server/silo-server/internal/models"
 // Both the native planner and jellycompat compare it with FloorBitrateKbps.
 const directPlayFloorKbpsV3 = 12_000
 
+// softDirectPlayFloorKbpsV3 extends the floor up to 40 Mbps for Auto, where
+// bandwidth estimates and client caps undershoot what most links carry: a
+// re-encode of such a source spends a GPU slot and rarely stops a stall.
+// Unlike the hard floor it yields to evidence and to explicit choices
+// (softFloorAppliesV3): a stall on this connection, a data-saving client cap,
+// a quality the viewer picked from the menu, and an administrator's stream cap.
+// jellycompat has no stall signal, so it keeps the hard floor only.
+const softDirectPlayFloorKbpsV3 = 40_000
+
+// softFloorMinClientCapKbpsV3 separates a client's data-saving cap from an app
+// default. Clients send their cellular and Data Saver quality as
+// bandwidth_cap_kbps (metered is ignored), and those run lower; 10 Mbps and
+// above are defaults the soft floor overrides, as Auto's estimates.
+const softFloorMinClientCapKbpsV3 = 10_000
+
 // FloorBitrateKbps is the rate compared with the floor: the whole file's
 // stored bitrate, which is what crosses the network (an 11 Mbps video with
 // TrueHD is a 16 Mbps file). An unknown rate is 0.
@@ -24,7 +39,12 @@ func FloorBitrateKbps(fileBitrate int) int {
 // 10-bit H.264 source keeps its bitrate transcode. An unknown bitrate or H.264
 // bit depth is "cannot tell", not "small".
 func SourceBelowDirectPlayFloor(videoCodec string, bitDepth, bitrateKbps int) bool {
-	if bitrateKbps <= 0 || bitrateKbps > directPlayFloorKbpsV3 {
+	return sourceUnderFloorV3(videoCodec, bitDepth, bitrateKbps, directPlayFloorKbpsV3)
+}
+
+// sourceUnderFloorV3 is SourceBelowDirectPlayFloor for a floor of floorKbps.
+func sourceUnderFloorV3(videoCodec string, bitDepth, bitrateKbps, floorKbps int) bool {
+	if bitrateKbps <= 0 || bitrateKbps > floorKbps {
 		return false
 	}
 	switch normalizeCodecV3(videoCodec) {
@@ -37,15 +57,42 @@ func SourceBelowDirectPlayFloor(videoCodec string, bitDepth, bitrateKbps int) bo
 }
 
 // belowDirectPlayFloorV3 reports whether bitrate is no reason to re-encode
-// file for this request: not a bandwidth estimate, a request or server cap,
-// nor a rung the viewer picked. A device's maximum resolution is a
-// capability, not a quality choice, so a source taller than it still encodes.
-func belowDirectPlayFloorV3(file *models.MediaFile, source SourceDescriptorV3, request StartRequestV3) bool {
-	if file == nil || !SourceBelowDirectPlayFloor(source.VideoCodec, source.BitDepth, FloorBitrateKbps(file.Bitrate)) {
+// file for this request. Under the hard floor that holds against every
+// reduction: a bandwidth estimate, a request or server cap, a rung the viewer
+// picked. Under the soft floor it holds while softFloorAppliesV3 does. A
+// device's maximum resolution is a capability, not a quality choice, so a
+// source taller than it still encodes.
+func belowDirectPlayFloorV3(file *models.MediaFile, source SourceDescriptorV3, request StartRequestV3, serverCapKbps int) bool {
+	if file == nil {
 		return false
 	}
-	ceiling := resolutionHeightV3(request.Capabilities.MaxResolution)
-	return ceiling <= 0 || source.Height <= 0 || source.Height <= ceiling
+	if ceiling := resolutionHeightV3(request.Capabilities.MaxResolution); ceiling > 0 && source.Height > ceiling {
+		return false
+	}
+	rate := FloorBitrateKbps(file.Bitrate)
+	return SourceBelowDirectPlayFloor(source.VideoCodec, source.BitDepth, rate) ||
+		softFloorAppliesV3(request, serverCapKbps, rate) && sourceUnderFloorV3(source.VideoCodec, source.BitDepth, rate, softDirectPlayFloorKbpsV3)
+}
+
+// softFloorAppliesV3 reports whether the soft floor holds for a source of
+// rateKbps. A stall yields it: observed_rebuffer marks both the replan that
+// reports one and a start or replan the connection's learned limit lowered
+// (applyLearnedLimit), so a link that cannot carry the source gets its
+// transcode for the limit's 24 hours. A client cap under
+// softFloorMinClientCapKbpsV3, a quality the viewer picked from the menu (a
+// compound rung; a plain resolution is usually a stored default) and a binding
+// administrator cap yield it too.
+func softFloorAppliesV3(request StartRequestV3, serverCapKbps, rateKbps int) bool {
+	if request.BandwidthEstimateSource == BandwidthEstimateObservedRebufferV3 {
+		return false
+	}
+	if clientCap := optionalValueV3(request.BandwidthCapKbps); clientCap > 0 && clientCap < softFloorMinClientCapKbpsV3 {
+		return false
+	}
+	if _, picked := ladderRungForLabelV3(request.QualityPreference); picked {
+		return false
+	}
+	return serverCapKbps <= 0 || rateKbps <= serverCapKbps
 }
 
 // floorQualityV3 is quality with its bitrate reduction skipped, for the copy

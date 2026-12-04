@@ -56,7 +56,8 @@ func cellularCapDirectPlayRequestV3() StartRequestV3 {
 }
 
 func TestPlanPlaybackV3ExplicitBandwidthCapRefusesWhenTranscodingDisabled(t *testing.T) {
-	file := cellularCapFixtureFileV3(25_000, 3840, 2160, "hevc", "2160p")
+	// Above the 40 Mbps soft direct-play floor, which overrides a 10 Mbps cap.
+	file := cellularCapFixtureFileV3(45_000, 3840, 2160, "hevc", "2160p")
 	req := cellularCapDirectPlayRequestV3()
 	req.BandwidthCapKbps = new(10_000)
 
@@ -74,7 +75,8 @@ func TestPlanPlaybackV3ExplicitBandwidthCapRefusesWhenTranscodingDisabled(t *tes
 }
 
 func TestPlanPlaybackV3ExplicitBandwidthCapRefusesWithLowerEstimateWhenTranscodingDisabled(t *testing.T) {
-	file := cellularCapFixtureFileV3(25_000, 3840, 2160, "hevc", "2160p")
+	// Above the 40 Mbps soft direct-play floor, which overrides a 10 Mbps cap.
+	file := cellularCapFixtureFileV3(45_000, 3840, 2160, "hevc", "2160p")
 	req := cellularCapDirectPlayRequestV3()
 	req.BandwidthCapKbps = new(10_000)
 	req.BandwidthEstimateKbps = new(5_000)

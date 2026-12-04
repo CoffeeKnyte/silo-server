@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"cmp"
 	"testing"
 
 	"github.com/Silo-Server/silo-server/internal/models"
@@ -256,6 +257,53 @@ func TestSourceBelowDirectPlayFloor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := SourceBelowDirectPlayFloor(tc.codec, tc.depth, tc.kbps); got != tc.want {
 				t.Fatalf("SourceBelowDirectPlayFloor(%q, %d, %d) = %v, want %v", tc.codec, tc.depth, tc.kbps, got, tc.want)
+			}
+		})
+	}
+}
+
+// The soft floor keeps a 30 Mbps source as it is against Auto's estimates and
+// default-sized client caps, and yields to a stall, a data-saving cap, a menu
+// pick and a binding administrator cap.
+func TestPlanPlaybackV3SoftDirectPlayFloor(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		bitrate   int
+		mutate    func(*StartRequestV3)
+		serverCap int
+		encodes   bool
+	}{
+		{name: "probe estimate", mutate: func(r *StartRequestV3) {
+			r.BandwidthEstimateKbps, r.BandwidthEstimateSource = intPtrV3(10_000), BandwidthEstimateProbeV3
+		}},
+		{name: "app default cap", mutate: func(r *StartRequestV3) { r.BandwidthCapKbps = intPtrV3(10_000) }},
+		{name: "stored resolution default", mutate: func(r *StartRequestV3) {
+			r.QualityPreference, r.BandwidthCapKbps = "1080p", intPtrV3(20_000)
+		}},
+		{name: "observed rebuffer", encodes: true, mutate: func(r *StartRequestV3) {
+			r.BandwidthEstimateKbps, r.BandwidthEstimateSource = intPtrV3(10_000), BandwidthEstimateObservedRebufferV3
+		}},
+		{name: "data-saving cap", encodes: true, mutate: func(r *StartRequestV3) { r.BandwidthCapKbps = intPtrV3(6_000) }},
+		{name: "menu pick", encodes: true, mutate: func(r *StartRequestV3) { r.QualityPreference = "1080p-low" }},
+		{name: "binding administrator cap", serverCap: 20_000, encodes: true, mutate: func(*StartRequestV3) {}},
+		{name: "source above the soft floor", bitrate: 45_000, encodes: true, mutate: func(r *StartRequestV3) {
+			r.BandwidthEstimateKbps, r.BandwidthEstimateSource = intPtrV3(10_000), BandwidthEstimateProbeV3
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := floorFixtureFileV3()
+			file.Bitrate = cmp.Or(tc.bitrate, 30_000)
+			file.VideoTracks[0].Bitrate = file.Bitrate - 200
+			req := floorRequestV3()
+			tc.mutate(&req)
+			input := floorPlanInputV3(req, file)
+			input.ServerBitrateCapKbps = tc.serverCap
+			result := PlanPlaybackV3(input)
+			if result.Plan == nil {
+				t.Fatalf("no plan: %s", ExplainPlannerResultV3(result))
+			}
+			if got := result.PlayMethod == PlayTranscode; got != tc.encodes {
+				t.Fatalf("transcode = %t, want %t: %s", got, tc.encodes, ExplainPlannerResultV3(result))
 			}
 		})
 	}

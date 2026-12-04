@@ -158,7 +158,7 @@ func PlanPlaybackV3(input PlannerInputV3) PlannerResultV3 {
 	p.source = SourceDescriptorFromFileV3(file, input.AudioTrackIndex)
 	requestCapKbps := optionalValueV3(input.Request.BandwidthCapKbps)
 	p.serverCapBinds = input.ServerBitrateCapKbps > 0 && (requestCapKbps == 0 || input.ServerBitrateCapKbps <= requestCapKbps)
-	p.belowFloor = belowDirectPlayFloorV3(file, p.source, input.Request)
+	p.belowFloor = belowDirectPlayFloorV3(file, p.source, input.Request, input.ServerBitrateCapKbps)
 	p.capRequiresEncode = applyServerBitrateCapV3(&p.input, file, p.source) && !p.belowFloor
 	var result PlannerResultV3
 	if file.IsAudioOnly() {

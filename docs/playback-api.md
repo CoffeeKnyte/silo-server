@@ -260,6 +260,14 @@ The one exception is the direct-play floor: an H.264 or HEVC source of known
 bitrate at most 12,000 kbps (the whole file's bitrate, audio included) is not re-encoded to meet the limit. Its copy routes, including a
 remux that converts only the audio, remain available. The floor never overrides
 a device's maximum resolution.
+
+On `/api/v2` a soft floor extends this to such sources up to 40,000 kbps:
+a bandwidth estimate, a `bandwidth_cap_kbps` of 10,000 or more, and a plain
+resolution preference do not re-encode them for bitrate. It yields to a stall:
+an `observed_rebuffer` estimate, including the connection's learned limit, plans
+as before. A `bandwidth_cap_kbps` under 10,000 (a data-saving choice), a
+compound quality rung the viewer picked, and an administrator limit below the
+source's bitrate also plan as before.
 The ceiling measures encoded media rate, not HTTP fetch speed. Units are decimal
 kbps. Original-file admission uses the catalog's integer kbps probe value, so
 rounding can admit less than 1 kbps above an integer boundary. For a transcode,
