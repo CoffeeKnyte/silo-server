@@ -1774,7 +1774,6 @@ The plan will play, but something the user might notice was given up.
 | `audio_converted` | Audio re-encoded rather than copied |
 | `subtitle_burn_in` | Subtitles rendered into the video |
 | `quality_reduction_unavailable` | Requested rung could not be produced |
-| `quality_reduction_below_floor` | Source is small enough to deliver as it is; the bandwidth, cap or rung reduction was skipped |
 | `quality_preference_normalized` | Unknown `quality_preference` normalized to `auto` |
 | `bandwidth_cap_applied` | `bandwidth_cap_kbps` limited the selection |
 | `evidence_insufficient_for_direct` | Evidence tier blocked a direct route |

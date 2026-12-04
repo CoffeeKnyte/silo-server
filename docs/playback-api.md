@@ -258,9 +258,8 @@ refusals. When none fits, the decision is terminal with
 `bitrate_policy_unavailable`; it never falls back to the oversized original.
 The one exception is the direct-play floor: an H.264 or HEVC source of known
 bitrate at most 12,000 kbps (the whole file's bitrate, audio included) is not re-encoded to meet the limit. Its copy routes, including a
-remux that converts only the audio, remain available, and the plan carries the
-`quality_reduction_below_floor` warning. The floor never overrides a device's
-maximum resolution.
+remux that converts only the audio, remain available. The floor never overrides
+a device's maximum resolution.
 The ceiling measures encoded media rate, not HTTP fetch speed. Units are decimal
 kbps. Original-file admission uses the catalog's integer kbps probe value, so
 rounding can admit less than 1 kbps above an integer boundary. For a transcode,

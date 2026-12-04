@@ -86,9 +86,6 @@ func TestPlanPlaybackV3DirectPlayFloorOverridesQualityReductions(t *testing.T) {
 			if result.PlayMethod == PlayTranscode {
 				t.Fatalf("source under the floor was re-encoded: %s", ExplainPlannerResultV3(result))
 			}
-			if !hasDegradationWarningV3(result.Plan.DegradationWarnings, "quality_reduction_below_floor") {
-				t.Fatalf("floor fired without saying so: %#v", result.Plan.DegradationWarnings)
-			}
 		})
 	}
 }
@@ -139,9 +136,6 @@ func TestPlanPlaybackV3DirectPlayFloorNeverOverridesADeviceCeiling(t *testing.T)
 			if result.PlayMethod != PlayTranscode {
 				t.Fatalf("a 1080p-max client was handed a 4K source: %s", ExplainPlannerResultV3(result))
 			}
-			if hasDegradationWarningV3(result.Plan.DegradationWarnings, "quality_reduction_below_floor") {
-				t.Fatalf("floor overrode a capability ceiling: %#v", result.Plan.DegradationWarnings)
-			}
 		})
 	}
 }
@@ -177,9 +171,6 @@ func TestPlanPlaybackV3DirectPlayFloorNeverReoffersAFailedRoute(t *testing.T) {
 			}
 			return
 		}
-		if !hasDegradationWarningV3(result.Plan.DegradationWarnings, "quality_reduction_below_floor") {
-			t.Fatalf("step %d: copy route offered without the floor: %s", step, ExplainPlannerResultV3(result))
-		}
 		input.AttemptedKeys = append(input.AttemptedKeys, key)
 	}
 	t.Fatal("copy routes never ran out")
@@ -213,9 +204,6 @@ func TestPlanPlaybackV3DirectPlayFloorSurvivesASwitchToACopy(t *testing.T) {
 	if result.PlayMethod == PlayTranscode {
 		t.Fatalf("switched to a copy under the floor and re-encoded it anyway: %s", ExplainPlannerResultV3(result))
 	}
-	if !hasDegradationWarningV3(result.Plan.DegradationWarnings, "quality_reduction_below_floor") {
-		t.Fatalf("floor fired without saying so: %#v", result.Plan.DegradationWarnings)
-	}
 }
 
 // A 10-bit H.264 source under the floor keeps its bitrate transcode even on a
@@ -235,9 +223,6 @@ func TestPlanPlaybackV3DirectPlayFloorSkipsTenBitH264(t *testing.T) {
 	}
 	if result.PlayMethod != PlayTranscode {
 		t.Fatalf("10-bit H.264 under the floor was not reduced: %s", ExplainPlannerResultV3(result))
-	}
-	if hasDegradationWarningV3(result.Plan.DegradationWarnings, warningQualityReductionBelowFloorV3) {
-		t.Fatalf("floor warning on a 10-bit H.264 plan: %#v", result.Plan.DegradationWarnings)
 	}
 }
 

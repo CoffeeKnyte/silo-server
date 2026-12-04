@@ -1,10 +1,6 @@
 package playback
 
-import (
-	"slices"
-
-	"github.com/Silo-Server/silo-server/internal/models"
-)
+import "github.com/Silo-Server/silo-server/internal/models"
 
 // directPlayFloorKbpsV3 is the file bitrate at or below which an 8-bit H.264
 // or an HEVC source is never re-encoded to lower its bitrate. 12 Mbps covers typical
@@ -13,10 +9,6 @@ import (
 // "small sources are never re-encoded for bitrate" a property of stored state.
 // Both the native planner and jellycompat compare it with FloorBitrateKbps.
 const directPlayFloorKbpsV3 = 12_000
-
-// warningQualityReductionBelowFloorV3 names a plan that skipped a quality
-// reduction because the source is under directPlayFloorKbpsV3.
-const warningQualityReductionBelowFloorV3 = "quality_reduction_below_floor"
 
 // FloorBitrateKbps is the rate compared with the floor: the whole file's
 // stored bitrate, which is what crosses the network (an 11 Mbps video with
@@ -66,10 +58,7 @@ func floorQualityV3(source SourceDescriptorV3, quality QualityResultV3) QualityR
 		return quality
 	}
 	floor := originalQualityResultV3(source)
-	floor.Warnings = append(append([]DegradationWarningV3(nil), quality.Warnings...), DegradationWarningV3{
-		Code:    warningQualityReductionBelowFloorV3,
-		Message: "The source is small enough to deliver as it is; the quality reduction was skipped.",
-	})
+	floor.Warnings = quality.Warnings
 	return floor
 }
 
@@ -88,12 +77,4 @@ func (f *videoFactsV3) encodeQualityV3() QualityResultV3 {
 		return *f.floorSkipped
 	}
 	return f.quality
-}
-
-// withoutFloorWarningV3 drops the floor's warning from an encode's plan: the
-// encode delivers the reduction the floor skipped for the copy routes.
-func withoutFloorWarningV3(warnings []DegradationWarningV3) []DegradationWarningV3 {
-	return slices.DeleteFunc(slices.Clone(warnings), func(w DegradationWarningV3) bool {
-		return w.Code == warningQualityReductionBelowFloorV3
-	})
 }

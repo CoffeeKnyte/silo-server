@@ -30,9 +30,6 @@ func TestServerBitrateCapYieldsToDirectPlayFloor(t *testing.T) {
 	if result.Plan == nil || result.PlayMethod == PlayTranscode {
 		t.Fatalf("expected the floor to preserve the source: %s", ExplainPlannerResultV3(result))
 	}
-	if !hasDegradationWarningV3(result.Plan.DegradationWarnings, warningQualityReductionBelowFloorV3) {
-		t.Fatalf("missing below-floor warning: %+v", result.Plan.DegradationWarnings)
-	}
 }
 
 // Audio the client cannot take does not cost an under-floor source its video:
@@ -80,8 +77,7 @@ func planUntilBudgetedTranscodeV3(t *testing.T, input PlannerInputV3) {
 			}
 			return
 		}
-		if result.PlayMethod != PlayRemux || !result.TranscodeAudio || result.TargetAudioCodec != "aac" ||
-			!hasDegradationWarningV3(result.Plan.DegradationWarnings, warningQualityReductionBelowFloorV3) {
+		if result.PlayMethod != PlayRemux || !result.TranscodeAudio || result.TargetAudioCodec != "aac" {
 			t.Fatalf("step %d: expected an audio-converting remux under the floor: %s", step, ExplainPlannerResultV3(result))
 		}
 		input.AttemptedKeys = append(input.AttemptedKeys, PlanAttemptKeyV3(*result.Plan, outputID, nil))

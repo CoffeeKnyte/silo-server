@@ -258,7 +258,6 @@ func (p *candidatePlannerV3) transcodeCandidate(c candidateV3) (*PlannerResultV3
 func (p *candidatePlannerV3) encodePlan(setup *transcodeSetupV3, codec string, quality QualityResultV3) PlanV3 {
 	f := &p.video
 	plan := cloneRemuxPlanCandidateV3(f.base)
-	plan.DegradationWarnings = withoutFloorWarningV3(plan.DegradationWarnings)
 	plan.Delivery = DeliveryTranscodeHLSV3
 	plan.Stream = streamV3(StreamHLSV3, containerHLSV3, mimeHLSV3)
 	plan.EffectiveRecipe.VideoCodec = codec
