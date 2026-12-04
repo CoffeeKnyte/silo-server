@@ -114,25 +114,27 @@ func TestHandleStartPlaybackV3NeverSubstitutesAnotherPart(t *testing.T) {
 }
 
 // The remux case: same codec, but a bitrate above what the client declared it
-// can decode. This is the 1080p Blu-ray remux next to WEB-DLs. Every smaller
-// version direct plays, so the best-ranked one wins, not the smallest.
-func TestHandleStartPlaybackV3SubstitutesBestVersionThatPlaysWithoutAnEncode(t *testing.T) {
+// can decode. This is the 1080p Blu-ray remux next to WEB-DLs. Every other
+// version direct plays, so the cheapest known one wins.
+func TestHandleStartPlaybackV3SubstitutesCheapestVersionThatPlaysWithoutAnEncode(t *testing.T) {
 	source := v3HandlerFixtureFile(t)
 	source.Bitrate = 40_000
 	source.VideoTracks = append([]models.VideoTrack(nil), source.VideoTracks...)
 	source.VideoTracks[0].Bitrate = 40_000
-	smallest := versionFallbackSibling(t, source, 84, "h264", 4_000)
-	best := versionFallbackSibling(t, source, 85, "h264", 12_000)
+	unknown := versionFallbackSibling(t, source, 83, "h264", 0)
+	unknown.VideoTracks[0].Bitrate = 1_000
+	larger := versionFallbackSibling(t, source, 84, "h264", 12_000)
+	cheapest := versionFallbackSibling(t, source, 85, "h264", 4_000)
 
-	handler := versionFallbackHandler(t, source, smallest, best)
+	handler := versionFallbackHandler(t, source, unknown, larger, cheapest)
 	response := startVersionFallbackPlayback(t, handler, versionFallbackRequest())
 
 	if response.PlaybackPlan == nil {
 		t.Fatalf("terminal = %#v, want a plan on another version", response.Terminal)
 	}
-	if response.PlaybackPlan.EffectiveMediaFileID != best.ID || response.PlaybackPlan.Delivery == playback.DeliveryTranscodeHLSV3 {
-		t.Fatalf("effective file = %d delivery = %q, want the best-ranked version %d without an encode",
-			response.PlaybackPlan.EffectiveMediaFileID, response.PlaybackPlan.Delivery, best.ID)
+	if response.PlaybackPlan.EffectiveMediaFileID != cheapest.ID || response.PlaybackPlan.Delivery == playback.DeliveryTranscodeHLSV3 {
+		t.Fatalf("effective file = %d delivery = %q, want the cheapest version %d without an encode",
+			response.PlaybackPlan.EffectiveMediaFileID, response.PlaybackPlan.Delivery, cheapest.ID)
 	}
 }
 

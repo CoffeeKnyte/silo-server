@@ -1,8 +1,10 @@
 package jellycompat
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"math"
 	"slices"
 
 	"github.com/Silo-Server/silo-server/internal/catalog"
@@ -172,35 +174,71 @@ func compatVersionSlot(version catalog.FileVersion) playback.VersionSlot {
 	return playback.VersionSlot{EditionKey: version.EditionKey, PresentationKind: version.PresentationKind, PresentationGroupKey: version.PresentationGroupKey}
 }
 
-// compatPreferVersionWithoutEncode moves the first version, in catalog order,
-// that plays without a video encode to the front when the first version
-// re-encodes. It is the native planVersionWithoutEncodeV3 rule for a protocol
-// where the client chooses: clients take the first playable source, and some
-// see only the first. A first version that plays without an encode keeps its
-// place.
-func compatPreferVersionWithoutEncode(ctx context.Context, negotiated []compatNegotiatedSource) []compatNegotiatedSource {
-	const played = 0
-	if len(negotiated) < 2 || !compatSourceEncodes(negotiated[played].source) {
-		return negotiated
-	}
-	current := negotiated[played]
-	chosen := slices.IndexFunc(negotiated, func(candidate compatNegotiatedSource) bool {
-		return candidate.version.FileID != current.version.FileID &&
-			candidate.version.PresentationPartIndex == current.version.PresentationPartIndex &&
-			playback.SameVersionSlot(compatVersionSlot(current.version), compatVersionSlot(candidate.version)) &&
-			!compatSourceEncodes(candidate.source) && compatKeepsTracks(current, candidate)
+// compatVersionWithoutEncode returns the cheapest of versions that plays
+// without a video encode in place of negotiated's first version, which
+// re-encodes, or nil. It is the native planVersionWithoutEncodeV3 rule: known
+// bitrates lowest first, then unknown ones. A version already in negotiated
+// costs nothing to check; the others are negotiated up to
+// playback.MaxVersionTriesWithoutEncode, and one that fails is skipped because
+// it was only ever an alternative.
+func compatVersionWithoutEncode(
+	ctx context.Context,
+	negotiated []compatNegotiatedSource,
+	versions []catalog.FileVersion,
+	negotiate func(catalog.FileVersion) (*compatNegotiatedSource, *compatNegotiationError),
+) *compatNegotiatedSource {
+	current := negotiated[0]
+	ordered := slices.DeleteFunc(slices.Clone(versions), func(version catalog.FileVersion) bool {
+		return version.FileID == current.version.FileID || version.Unreadable ||
+			version.PresentationPartIndex != current.version.PresentationPartIndex ||
+			!playback.SameVersionSlot(compatVersionSlot(current.version), compatVersionSlot(version))
 	})
-	if chosen < 0 {
+	cost := func(version catalog.FileVersion) int {
+		if version.Bitrate <= 0 {
+			return math.MaxInt
+		}
+		return playback.NormalizeBitrateKbps(version.Bitrate)
+	}
+	slices.SortStableFunc(ordered, func(a, b catalog.FileVersion) int { return cmp.Compare(cost(a), cost(b)) })
+	tries := 0
+	for _, version := range ordered {
+		var candidate *compatNegotiatedSource
+		if i := slices.IndexFunc(negotiated, func(entry compatNegotiatedSource) bool { return entry.version.FileID == version.FileID }); i >= 0 {
+			candidate = &negotiated[i]
+		} else if tries < playback.MaxVersionTriesWithoutEncode {
+			tries++
+			candidate, _ = negotiate(version)
+		}
+		if candidate == nil || compatSourceEncodes(candidate.source) || !compatKeepsTracks(current, *candidate) {
+			continue
+		}
+		slog.InfoContext(ctx, "jellycompat offered a version that plays without an encode first", "component", "jellycompat",
+			"requested_file_id", current.version.FileID,
+			"effective_file_id", version.FileID,
+		)
+		return candidate
+	}
+	return nil
+}
+
+// compatPreferVersionWithoutEncode puts the version compatVersionWithoutEncode
+// picks first when negotiated's first version re-encodes: clients take the
+// first playable source, and some see only the first. Many clients pin by
+// default, so a pin is no reason to re-encode either. A pinned version stays
+// behind the winner for a client that finds its source by id.
+func compatPreferVersionWithoutEncode(
+	ctx context.Context,
+	negotiated []compatNegotiatedSource,
+	versions []catalog.FileVersion,
+	negotiate func(catalog.FileVersion) (*compatNegotiatedSource, *compatNegotiationError),
+) []compatNegotiatedSource {
+	winner := compatVersionWithoutEncode(ctx, negotiated, versions, negotiate)
+	if winner == nil {
 		return negotiated
 	}
-	slog.InfoContext(ctx, "jellycompat offered a version that plays without an encode first", "component", "jellycompat",
-		"requested_file_id", current.version.FileID,
-		"effective_file_id", negotiated[chosen].version.FileID,
-	)
-	ordered := make([]compatNegotiatedSource, 0, len(negotiated))
-	ordered = append(ordered, negotiated[chosen])
-	for i, entry := range negotiated {
-		if i != chosen {
+	ordered := []compatNegotiatedSource{*winner}
+	for _, entry := range negotiated {
+		if entry.version.FileID != winner.version.FileID {
 			ordered = append(ordered, entry)
 		}
 	}

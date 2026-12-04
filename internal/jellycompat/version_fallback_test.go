@@ -2,7 +2,9 @@ package jellycompat
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -129,19 +131,80 @@ func TestPlaybackInfoAvoidsBitmapBurnIn(t *testing.T) {
 	}
 }
 
+// versionFallbackCheap is a cheaper copy with a text subtitle at stream 2.
+func versionFallbackCheap(fileID, bitrate int) catalog.FileVersion {
+	version := versionFallbackCopy(catalog.VersionSubtitleTrack{Index: 2, Codec: "subrip", Language: "en"})
+	version.FileID, version.Bitrate = fileID, bitrate
+	return version
+}
+
+// playbackInfoFiles posts body and returns the files it lists, in order.
+func playbackInfoFiles(t *testing.T, handler *PlaybackHandler, route, body string) []int {
+	t.Helper()
+	var files []int
+	for _, source := range postPlaybackInfoSources(t, handler, route, body).MediaSources {
+		id, err := handler.codec.DecodeIntID(EncodedIDMediaSource, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, int(id))
+	}
+	return files
+}
+
+// versionFallbackEncodes asks for the remux's PGS track, which it burns in.
+const versionFallbackEncodes = `"SubtitleStreamIndex":3,"MaxStreamingBitrate":120000000,` + versionFallbackProfile
+
+func TestPlaybackInfoOffersTheCheapestVersionWithoutAnEncode(t *testing.T) {
+	const cheapID = 4100001
+	cheap, dear := versionFallbackCheap(cheapID, 3_000), versionFallbackCheap(cheapID+1, 9_000)
+	unplayable := func(fileID int) catalog.FileVersion {
+		version := versionFallbackCheap(fileID, 1_000)
+		version.CodecVideo, version.VideoTracks = "mpeg2video", []models.VideoTrack{{Codec: "mpeg2video", Width: 720, Height: 480}}
+		return version
+	}
+	otherEdition := versionFallbackCheap(cheapID+2, 1_000)
+	otherEdition.EditionKey = "directors-cut"
+	for _, tc := range []struct {
+		name     string
+		versions []catalog.FileVersion
+		// unpinned and pinned list the files of each response, in order.
+		unpinned, pinned []int
+	}{
+		{"the cheapest one", []catalog.FileVersion{dear, cheap}, []int{cheapID, versionFallbackRemuxID, cheapID + 1}, []int{cheapID, versionFallbackRemuxID}},
+		{"one that encodes", []catalog.FileVersion{unplayable(cheapID)}, []int{versionFallbackRemuxID, cheapID}, []int{versionFallbackRemuxID}},
+		{"cheaper ones that encode come first", []catalog.FileVersion{cheap, unplayable(1), unplayable(2)}, []int{cheapID, versionFallbackRemuxID, 1, 2}, []int{cheapID, versionFallbackRemuxID}},
+		{"the tries run out", []catalog.FileVersion{cheap, unplayable(1), unplayable(2), unplayable(3)}, []int{cheapID, versionFallbackRemuxID, 1, 2, 3}, []int{versionFallbackRemuxID}},
+		{"another edition uses no try", []catalog.FileVersion{cheap, unplayable(1), unplayable(2), otherEdition}, []int{cheapID, versionFallbackRemuxID, 1, 2, cheapID + 2}, []int{cheapID, versionFallbackRemuxID}},
+	} {
+		for _, pin := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, pinned %t", tc.name, pin), func(t *testing.T) {
+				handler, route := versionFallbackHandler(t, nil, append([]catalog.FileVersion{versionFallbackRemux()}, tc.versions...)...)
+				body, want := versionFallbackEncodes, tc.unpinned
+				if pin {
+					body = `"MediaSourceId":"` + handler.codec.EncodeIntID(EncodedIDMediaSource, versionFallbackRemuxID) + `",` + body
+					want = tc.pinned
+				}
+				if got := playbackInfoFiles(t, handler, route, `{`+body+`}`); !slices.Equal(got, want) {
+					t.Fatalf("files = %v, want %v", got, want)
+				}
+			})
+		}
+	}
+}
+
 // A device that can already play the larger version keeps it: only a re-encode
 // earns the cheaper version the front of the list.
 func TestPlaybackInfoKeepsAVersionThatPlaysWithoutAnEncode(t *testing.T) {
 	remux := versionFallbackRemux()
 	remux.SubtitleTracks = nil
 	handler, route := versionFallbackHandler(t, nil, remux, versionFallbackCopy())
-	response := postPlaybackInfoSources(t, handler, route, `{`+versionFallbackProfile+`}`)
-	if want := handler.codec.EncodeIntID(EncodedIDMediaSource, versionFallbackRemuxID); !mediaSourceIDsEqual(response.MediaSources[0].ID, want) {
-		t.Fatalf("first source = %s, want the remux", response.MediaSources[0].ID)
+	if got := playbackInfoFiles(t, handler, route, `{`+versionFallbackProfile+`}`); got[0] != versionFallbackRemuxID {
+		t.Fatalf("files = %v, want the remux first", got)
 	}
 }
 
-func TestCompatPreferVersionWithoutEncode(t *testing.T) {
+func TestCompatVersionWithoutEncode(t *testing.T) {
 	encoding := func(version catalog.FileVersion) compatNegotiatedSource {
 		return compatNegotiatedSource{version: version, source: PlaybackMediaSource{Version: version, SupportsTranscoding: true}}
 	}
@@ -156,10 +219,11 @@ func TestCompatPreferVersionWithoutEncode(t *testing.T) {
 		want   int
 	}{
 		{name: "a version that direct plays", want: versionFallbackCopyID},
-		{name: "a version that still encodes", encode: true, want: versionFallbackRemuxID},
-		{name: "another edition", mutate: func(v *catalog.FileVersion) { v.EditionKey = "directors-cut" }, want: versionFallbackRemuxID},
-		{name: "another part", mutate: func(v *catalog.FileVersion) { v.PresentationPartIndex = 2 }, want: versionFallbackRemuxID},
-		{name: "another audio language", mutate: func(v *catalog.FileVersion) { v.AudioTracks = []models.AudioTrack{{Language: "ja"}} }, want: versionFallbackRemuxID},
+		{name: "a version of unknown bitrate", mutate: func(v *catalog.FileVersion) { v.Bitrate = 0 }, want: versionFallbackCopyID},
+		{name: "a version that still encodes", encode: true},
+		{name: "another edition", mutate: func(v *catalog.FileVersion) { v.EditionKey = "directors-cut" }},
+		{name: "another part", mutate: func(v *catalog.FileVersion) { v.PresentationPartIndex = 2 }},
+		{name: "another audio language", mutate: func(v *catalog.FileVersion) { v.AudioTracks = []models.AudioTrack{{Language: "ja"}} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			candidate := versionFallbackCopy()
@@ -170,9 +234,13 @@ func TestCompatPreferVersionWithoutEncode(t *testing.T) {
 			if tc.encode {
 				offered = encoding(candidate)
 			}
-			got := compatPreferVersionWithoutEncode(t.Context(), []compatNegotiatedSource{encoding(remux), offered})
-			if got[0].version.FileID != tc.want {
-				t.Fatalf("first version = %d, want %d", got[0].version.FileID, tc.want)
+			negotiate := func(catalog.FileVersion) (*compatNegotiatedSource, *compatNegotiationError) { return &offered, nil }
+			got := 0
+			if winner := compatVersionWithoutEncode(t.Context(), []compatNegotiatedSource{encoding(remux)}, []catalog.FileVersion{remux, candidate}, negotiate); winner != nil {
+				got = winner.version.FileID
+			}
+			if got != tc.want {
+				t.Fatalf("winner = %d, want %d", got, tc.want)
 			}
 		})
 	}

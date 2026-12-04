@@ -2812,33 +2812,8 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 			negotiated = append(negotiated, *entry)
 		}
 	}
-	// A pinned client sees only its version until that version would re-encode.
-	// Many clients pin by default, so the pin is no reason to re-encode when a
-	// cheaper version exists. A sibling that fails to negotiate is left out: it
-	// was only ever an alternative.
-	if pinned && len(negotiated) == 1 && compatSourceEncodes(negotiated[0].source) {
-		tries := 0
-		for _, version := range detail.Versions {
-			if version.FileID == negotiated[0].version.FileID || version.PresentationPartIndex != negotiated[0].version.PresentationPartIndex {
-				continue
-			}
-			if tries == playback.MaxVersionTriesWithoutEncode {
-				break
-			}
-			tries++
-			if entry, negotiationErr := negotiate(version); entry != nil && negotiationErr == nil {
-				negotiated = append(negotiated, *entry)
-			}
-		}
-	}
-	negotiated = compatPreferVersionWithoutEncode(r.Context(), negotiated)
-	if pinned && len(negotiated) > 1 {
-		// A sibling negotiated above stays only as the fallback's winner. The
-		// pinned version stays behind it for a client that finds its source by id.
-		winner := negotiated[0].version.FileID
-		negotiated = slices.DeleteFunc(negotiated, func(entry compatNegotiatedSource) bool {
-			return entry.version.FileID != winner && !mediaSourceIDsEqual(entry.source.ID, req.MediaSourceID)
-		})
+	if len(negotiated) > 0 && compatSourceEncodes(negotiated[0].source) {
+		negotiated = compatPreferVersionWithoutEncode(r.Context(), negotiated, detail.Versions, negotiate)
 	}
 	sources := make([]PlaybackMediaSource, 0, len(negotiated))
 	sourceDTOs := make([]mediaSourceDTO, 0, len(negotiated))

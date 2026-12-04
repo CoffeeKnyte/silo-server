@@ -249,10 +249,11 @@ existing alternate-version behavior. The choice is persisted with the attempt
 and cannot be relaxed by a replan.
 
 When a plan would re-encode video and other versions are allowed, the server
-tries up to three other versions of the same edition and part, tallest first and
-then by bitrate, and takes the first that plays without a video encode. A version that
-still encodes, would drop the selected subtitle, or would change the audio
-language is never taken; which file a transcode uses stays with
+tries up to three other versions of the same edition and part, lowest bitrate
+first and unknown bitrates last, and takes the first that plays without a video
+encode. A version that still encodes, would drop the selected subtitle, or
+would change the audio language is never taken; which file a transcode uses
+stays with
 `playback.prefer_lower_version_transcode`. `allow_alternate_versions: false`
 keeps the pinned file even when it re-encodes.
 

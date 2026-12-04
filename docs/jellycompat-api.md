@@ -621,12 +621,14 @@ Unknown bitrates, 10-bit or unknown-depth H.264, and other codecs do not
 qualify.
 
 Version fallback follows the native rules. When the first source would re-encode
-video, PlaybackInfo moves the first sibling version, in catalog order, that plays
-without a video encode to the front, because Jellyfin clients take the first
-playable source and some only see one. A pinned `MediaSourceId` yields the same
-way, and the response then carries the winner and the pinned source only. A
-candidate must keep the audio language and any selected subtitle's language and
-forced state. Sources that play without an encode are left in place.
+video, PlaybackInfo puts the cheapest version that plays without a video encode
+first, because Jellyfin clients take the first playable source and some only see
+one. Versions are tried by known bitrate, lowest first, then those of unknown
+bitrate. Beyond the versions an unpinned request already negotiated, at most
+three are tried. A pinned `MediaSourceId` yields the same way, and the response
+then carries the winner and the pinned source only. A candidate must be the same
+edition and part and keep the audio language and any selected subtitle's language
+and forced state. A first source that plays without an encode is left in place.
 
 An image subtitle that would be burned in is replaced by a text subtitle in the
 same language and forced state when that removes the video encode. Clients address
