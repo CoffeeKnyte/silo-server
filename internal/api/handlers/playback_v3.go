@@ -7997,6 +7997,16 @@ func recordRouteEventV3(store playback.PlanStoreV3, event playback.RouteEventRec
 					slog.Warn("playback connection sample write failed", "error", err)
 				}
 			}
+			if kbps, ok := playback.LearnedLimitFromPlanSummaryV3(event.Delivery, event.Diagnostics); ok {
+				learned, err := connections.ObserveLower(ctx, event.UserID, event.ConnectionDeviceID, event.ConnectionKey, kbps)
+				if err != nil {
+					slog.Warn("playback learned limit write from a plan summary failed", "error", err)
+				} else if learned {
+					slog.Info("playback learned a limit from a plan summary", "component", "playback",
+						"limit_kbps", kbps, "delivery", event.Delivery, "buffering_action", event.Diagnostics["buffering_action"],
+						"stall_total_ms", event.Diagnostics["stall_total_ms"], "playback_attempt_id", event.PlaybackAttemptID)
+				}
+			}
 		}
 	}
 }

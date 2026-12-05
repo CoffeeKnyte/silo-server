@@ -96,6 +96,15 @@ func TestStoreLifecycle(t *testing.T) {
 	if err != nil || other != nil {
 		t.Fatal("device isolation failed")
 	}
+	if learned, err := s.ObserveLower(ctx, user, "device", "local", 50000); err != nil || learned {
+		t.Fatalf("a higher summary limit replaced a lower one: %v %v", learned, err)
+	}
+	if learned, err := s.ObserveLower(ctx, user, "device", "local", 30000); err != nil || !learned {
+		t.Fatalf("a lower summary limit was not learned: %v %v", learned, err)
+	}
+	if limit, err := s.Get(ctx, user, "device", "local"); err != nil || limit == nil || limit.Kbps != 30000 {
+		t.Fatalf("lowered read: %+v %v", limit, err)
+	}
 	if err := s.Observe(ctx, user, "device", "local", 22120); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +114,9 @@ func TestStoreLifecycle(t *testing.T) {
 	limit, err = s.Get(ctx, user, "device", "local")
 	if err != nil || limit != nil {
 		t.Fatal("expired limit applied")
+	}
+	if learned, err := s.ObserveLower(ctx, user, "device", "local", 60000); err != nil || !learned {
+		t.Fatalf("an expired limit blocked a summary limit: %v %v", learned, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE playback_connections SET updated_at=now()-interval '31 days' WHERE user_id=$1`, user); err != nil {
 		t.Fatal(err)

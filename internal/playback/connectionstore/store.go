@@ -165,6 +165,30 @@ func (s *Store) Observe(ctx context.Context, user int, device, key string, kbps 
 	return err
 }
 
+// ObserveLower records kbps as the learned limit unless an unexpired limit is
+// already at or below it, and reports whether it did. Only a lower limit
+// restarts the TTL: a stall the server read from a plan summary never raises
+// what a lowering taught.
+func (s *Store) ObserveLower(ctx context.Context, user int, device, key string, kbps int) (bool, error) {
+	if s == nil || device == "" || key == "" {
+		return false, nil
+	}
+	tag, err := s.Pool.Exec(ctx, `
+		INSERT INTO playback_connections (user_id, device_id, connection_key, limit_kbps, observed_at, updated_at)
+		VALUES ($1, $2, $3, $4, now(), now())
+		ON CONFLICT (user_id, device_id, connection_key) DO UPDATE
+		SET limit_kbps = EXCLUDED.limit_kbps, observed_at = now(), updated_at = now()
+		WHERE playback_connections.limit_kbps IS NULL
+		   OR playback_connections.observed_at IS NULL
+		   OR playback_connections.observed_at <= now() - $5::interval
+		   OR playback_connections.limit_kbps > EXCLUDED.limit_kbps`,
+		user, device, key, kbps, TTL)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // Clear removes a learned limit and keeps the probe and plan summary.
 func (s *Store) Clear(ctx context.Context, user int, device, key string) error {
 	if s == nil || device == "" || key == "" {

@@ -2955,6 +2955,19 @@ client repeats its kept step-down estimate on later replans, records nothing.
 A seek reanchor reuses the playing recipe and a seek failure recovery replays
 the stored start request; neither records nor clears a limit.
 
+A `plan_summary` also records a limit when the client's controller did not
+lower the plan that stalled, so the device's next Auto start plans under it.
+The summary must report a plan delivered as `original_http` or
+`server_remux_progressive` (the server's output never paces those),
+`buffering_mode: "always"`, a `buffering_action` of `none`, `timed_out` or
+`cant_lower`, at least 6000 ms of `stall_total_ms`, and a `throughput_kbps`
+below its `delivered_kbps`. The limit is what a lowering would have sent: the
+lower of `floor(delivered_kbps × 7 / 10)` and `throughput_kbps`. It is recorded
+only when the connection has no unexpired limit at or below it, and only then
+restarts the 24 hours. A summary after `lowered` or `accepted` records nothing,
+because that plan's replan already did; one after `kept` or `restored`, or in
+`ask` or `never` mode, records nothing because the viewer decided.
+
 A stall the server's own transcode caused is not the link's. When a replan
 would record an `observed_rebuffer` estimate while the playing transcode has no
 lead over the client (the client has fetched every produced segment but at
