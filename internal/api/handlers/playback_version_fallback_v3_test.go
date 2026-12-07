@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Silo-Server/silo-server/internal/models"
@@ -190,6 +191,39 @@ func TestHandleStartPlaybackV3KeepsTranscodeWhenSubtitleIsMissingFromCheaperVers
 	}
 	if response.PlaybackPlan.EffectiveMediaFileID != source.ID {
 		t.Fatalf("effective file = %d, want the requested file %d so the subtitle survives", response.PlaybackPlan.EffectiveMediaFileID, source.ID)
+	}
+}
+
+// Release copies label the same subtitle differently: a web release tags its
+// English track "en-US" where the remux says "en". The exact remap drops that
+// track, and the remux used to re-encode for nothing; the same-language text
+// track now stands in, and the plan says so.
+func TestHandleStartPlaybackV3SubstitutesVersionWithSameLanguageSubtitleUnderAnotherTag(t *testing.T) {
+	source := v3HandlerFixtureFile(t)
+	source.CodecVideo = "vc1"
+	source.VideoTracks = append([]models.VideoTrack(nil), source.VideoTracks...)
+	source.VideoTracks[0].Codec = "vc1"
+	source.ExternalSubtitles = []models.ExternalSubtitle{{Path: writePlaybackTestMediaFile(t, "movie.en.srt"), Language: "en", Format: "srt"}}
+	sibling := versionFallbackSibling(t, source, 84, "h264", 4_000)
+	sibling.ExternalSubtitles = []models.ExternalSubtitle{{Path: writePlaybackTestMediaFile(t, "sibling.en-US.srt"), Language: "en-US", Format: "srt"}}
+
+	request := versionFallbackRequest()
+	hls := request.ClientPlaybackContext.Deliveries[playback.DeliveryClassHLSV3]
+	hls.Subtitles.SidecarText = true
+	request.ClientPlaybackContext.Deliveries[playback.DeliveryClassHLSV3] = hls
+	subtitleIndex := 0
+	request.SubtitleTrackID = playback.TrackIDV3(source.ID, "subtitle", subtitleIndex)
+	request.SubtitleTrackIndex = &subtitleIndex
+	plan := startVersionFallbackPlayback(t, versionFallbackHandler(t, source, sibling), request).PlaybackPlan
+
+	if plan.EffectiveMediaFileID != sibling.ID || plan.Delivery == playback.DeliveryTranscodeHLSV3 {
+		t.Fatalf("effective file = %d delivery = %q, want the sibling %d without an encode", plan.EffectiveMediaFileID, plan.Delivery, sibling.ID)
+	}
+	if want := playback.TrackIDV3(sibling.ID, "subtitle", 0); plan.Subtitle.TrackID != want {
+		t.Fatalf("subtitle = %q, want the sibling's en-US track %q", plan.Subtitle.TrackID, want)
+	}
+	if !slices.Contains(plan.DegradationWarnings, playback.SubtitleReplacedWarningV3()) {
+		t.Fatalf("warnings = %#v, want the subtitle-replaced warning", plan.DegradationWarnings)
 	}
 }
 

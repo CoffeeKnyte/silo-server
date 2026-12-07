@@ -96,6 +96,24 @@ func SubtitleChoicesFromFileV3(file *models.MediaFile, additional []SubtitleInve
 	return choices
 }
 
+// TextSubtitleStandInV3 returns the combined index of the text track on target
+// that MatchTextSubtitle picks for the external or embedded subtitle request
+// selects on source, or false when request selects none of those or target has
+// no such track.
+func TextSubtitleStandInV3(source, target *models.MediaFile, request StartRequestV3) (int, bool) {
+	selected, ok := requestedSubtitleIndexV3(source, request)
+	if !ok || selected < 0 {
+		return -1, false
+	}
+	for _, choice := range SubtitleChoicesFromFileV3(source, nil) {
+		if choice.Index == selected {
+			index := MatchTextSubtitle(choice, SubtitleChoicesFromFileV3(target, nil))
+			return index, index >= 0
+		}
+	}
+	return -1, false
+}
+
 // SameAudioLanguage reports whether moving from one audio language to another
 // keeps what the viewer hears. An unknown language cannot be compared, so it
 // does not refuse the move.

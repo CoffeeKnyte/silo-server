@@ -40,6 +40,9 @@ func (h *PlaybackHandler) planVersionWithoutEncodeV3(ctx context.Context, fallba
 		}
 		tries++
 		candidate, subtitleDropped, ok := h.planAlternateCandidateV3(ctx, f, planned.request, alternate)
+		if ok && subtitleDropped {
+			candidate, subtitleDropped = h.planTextSubtitleStandInV3(ctx, f, planned, candidate)
+		}
 		if !ok || subtitleDropped || candidate.result.Terminal != nil || candidate.result.PlayMethod == playback.PlayTranscode ||
 			!playback.SameAudioLanguage(audioTrackLanguageV3(planned.file, planned.audioIndex), audioTrackLanguageV3(candidate.file, candidate.audioIndex)) {
 			continue
@@ -49,6 +52,26 @@ func (h *PlaybackHandler) planVersionWithoutEncodeV3(ctx context.Context, fallba
 		return candidate
 	}
 	return planned
+}
+
+// planTextSubtitleStandInV3 plans candidate again with a text track that stands
+// in for the viewer's subtitle, when the exact remap found none on its version.
+// Release copies label the same track differently ("en-US" for "en", an SDH
+// track without the flag), and the stand-in is the rule jellycompat's version
+// fallback applies (playback.MatchTextSubtitle): same language and forced
+// state. dropped stays true when candidate's version has no such track.
+func (h *PlaybackHandler) planTextSubtitleStandInV3(ctx context.Context, f alternateFallbackV3, planned, candidate alternateCandidateV3) (_ alternateCandidateV3, dropped bool) {
+	index, ok := playback.TextSubtitleStandInV3(planned.file, candidate.file, planned.request)
+	if !ok {
+		return candidate, true
+	}
+	candidate.request.SubtitleTrackIndex = &index
+	candidate.request.SubtitleTrackID = playback.TrackIDV3(candidate.file.ID, "subtitle", index)
+	candidate.result, candidate.toneMapErr = h.planPlaybackWithCapabilitiesV3(ctx, h.plannerInputV3(ctx, f.planning, candidate.request, candidate.file, candidate.audioIndex))
+	if candidate.result.Plan != nil {
+		candidate.result.Plan.DegradationWarnings = append(candidate.result.Plan.DegradationWarnings, playback.SubtitleReplacedWarningV3())
+	}
+	return candidate, false
 }
 
 // audioTrackLanguageV3 is the language of file's audio track at index, empty
