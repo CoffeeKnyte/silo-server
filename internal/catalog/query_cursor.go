@@ -217,9 +217,10 @@ func (e *QueryExecutor) prepareCursorPagePlan(def QueryDefinition, access Access
 
 // PreviewCursorPage uses a SQL keyset, including the identity tie breaker. Its
 // rows intentionally use the general episode relation until optimized
-// projections expose exactly the same typed tuple; its total is Count's. Page
-// rows and optional count share one database snapshot; later pages observe
-// live updates, not a retained snapshot.
+// projections expose exactly the same typed tuple; its total is Count's,
+// except on a streamed date-viewed page, which reports a lower bound until its
+// last page. Page rows and optional count share one database snapshot; later
+// pages observe live updates, not a retained snapshot.
 func (e *QueryExecutor) PreviewCursorPage(ctx context.Context, def QueryDefinition, access AccessFilter, limit int, after *QueryCursor, includeTotal bool) (QueryCursorPage, error) {
 	plan, consumed, empty, err := e.prepareCursorPagePlan(def, access, limit, after)
 	if err != nil {
@@ -231,6 +232,13 @@ func (e *QueryExecutor) PreviewCursorPage(ctx context.Context, def QueryDefiniti
 	sql, args, err := plan.cursorSQL(after)
 	if err != nil {
 		return QueryCursorPage{}, err
+	}
+	// Counting a streamed date-viewed result reads the profile's whole
+	// history, seconds for a long one, while the page reads a page's worth of
+	// plays; it answers a lower bound instead, exact on the last page.
+	estimateTotal := includeTotal && plan.streamsDateViewed
+	if estimateTotal {
+		includeTotal = false
 	}
 	// A lone page statement already reads one snapshot; only the count needs
 	// a transaction to share it.
@@ -265,6 +273,13 @@ func (e *QueryExecutor) PreviewCursorPage(ctx context.Context, def QueryDefiniti
 		if item.AddedAt == nil && !item.CreatedAt.IsZero() {
 			item.AddedAt = new(item.CreatedAt)
 		}
+	}
+	if estimateTotal {
+		result.Total = consumed + len(result.Items)
+		if result.HasMore {
+			result.Total++
+		}
+		result.TotalExact = !result.HasMore
 	}
 	if includeTotal {
 		countSQL, countArgs, err := e.buildCountQuery(def, access)
