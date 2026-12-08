@@ -1285,6 +1285,7 @@ func (h *ItemsHandler) HandleFilters2Stub(w http.ResponseWriter, r *http.Request
 		return
 	}
 	params := buildBrowseParams(h.parseItemsQuery(r))
+	params.Set(itemFiltersGenresOnlyParam, "true")
 	if languageTypes := languageFacetTypes(newCaseInsensitiveQuery(r.URL.Query()).Values("IncludeItemTypes")); languageTypes != "" {
 		params.Set("language_facet_types", languageTypes)
 	}

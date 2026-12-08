@@ -403,3 +403,8 @@
 # Series root queue scoped sync: root discovery bounds file_path on the folder path
 # index under a generic plan instead of reading every file in the folder.
 ./internal/metadata TestSeriesRootSyncInScopeUsesPathRangeUnderGenericPlanDB
+
+# Catalog facet snapshots answer every filter list they serve exactly as the live
+# query does, across library scopes, item types, file access and quality ceilings,
+# including the first 1,000 values of a longer list.
+./internal/catalog TestFacetSnapshotMatchesLiveFacetsDB
