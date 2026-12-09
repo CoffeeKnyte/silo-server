@@ -76,6 +76,20 @@ func (d *CommandDispatcher) DispatchToSession(
 	return result
 }
 
+// DispatchWhenConnected sends a notice that needs no answer to the session's
+// player now, or when its realtime lane opens within ttl
+// (RealtimeHub.SendWhenConnected).
+func (d *CommandDispatcher) DispatchWhenConnected(command CommandEnvelope, ttl time.Duration) error {
+	if d == nil || d.hub == nil {
+		return ErrCommandDispatchUnavailable
+	}
+	if err := command.Validate(); err != nil {
+		return err
+	}
+	_, err := d.hub.SendWhenConnected(command.SessionID, command, ttl)
+	return err
+}
+
 func (d *CommandDispatcher) DispatchToUser(
 	userID int,
 	build func(session *Session) (CommandEnvelope, time.Duration, func(), error),

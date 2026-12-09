@@ -2544,6 +2544,7 @@ func (h *PlaybackHandler) startPlaybackApplicationV3(r *http.Request, body []byt
 		return h.refuseStartV3(r.Context(), userID, profileID, req, requestDigests, requestedFile.ID, effectiveFile.ID, statusErr)
 	}
 	timings.mark("response_ready")
+	h.noticeAudioLanguageChangeV3(r.Context(), response.SessionID, requestedFile, intent.audioIndex, effectiveFile, selectedAudioIndexV3(response.PlaybackPlan, effectiveFile, audioIndex))
 	return response, nil
 }
 
@@ -5908,6 +5909,7 @@ func (h *PlaybackHandler) replanPlaybackApplicationV3(r *http.Request, sessionID
 		}
 	}
 	h.raceCopySafetyV3(updated.EffectiveMediaFileID, response.PlaybackPlan)
+	h.noticeReplanAudioLanguageChangeV3(r.Context(), sessionID, record, &updated, response.PlaybackPlan)
 	return response, nil
 }
 

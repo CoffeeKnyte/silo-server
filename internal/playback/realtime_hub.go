@@ -45,7 +45,21 @@ type RealtimeHub struct {
 	// taken over by a new connection) and that it closed. It runs after the
 	// hub's locks are released and must not block.
 	laneObserver func(sessionID string, open bool)
+
+	// held keeps the one message per session that SendWhenConnected could not
+	// send yet, until the session's lane opens or the message expires.
+	held map[string]heldMessage
 }
+
+// heldMessage is a message waiting for its session's lane.
+type heldMessage struct {
+	message any
+	expires time.Time
+}
+
+// maxHeldMessages bounds the messages held for sessions whose player has not
+// connected; past it, expired ones are dropped first and then the new one is.
+const maxHeldMessages = 4096
 
 // NewRealtimeHub creates an empty realtime hub.
 func NewRealtimeHub() *RealtimeHub {
@@ -74,6 +88,7 @@ func (h *RealtimeHub) Register(sessionID string, conn RealtimeConnection) *Realt
 		if observer != nil {
 			observer(sessionID, true)
 		}
+		h.sendHeld(sessionID)
 		return &RealtimeRegistration{sessionID: sessionID, lane: lane, generation: 1}
 	}
 	observer := h.laneObserver
@@ -100,8 +115,68 @@ func (h *RealtimeHub) Register(sessionID string, conn RealtimeConnection) *Realt
 	if observer != nil {
 		observer(sessionID, true)
 	}
+	h.sendHeld(sessionID)
 
 	return reg
+}
+
+// SendWhenConnected sends message to the session's player now when its lane
+// is open, and otherwise holds it until the lane opens, for at most ttl. A
+// start decides its plan before the player opens its socket, so a notice about
+// that plan would otherwise be lost. Each session holds one message: a newer
+// one replaces it. sent reports whether the message went out now.
+func (h *RealtimeHub) SendWhenConnected(sessionID string, message any, ttl time.Duration) (sent bool, err error) {
+	if h == nil || sessionID == "" || ttl <= 0 {
+		return false, ErrRealtimeConnectionNotFound
+	}
+	err = h.Send(sessionID, message)
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, ErrRealtimeConnectionNotFound) {
+		return false, err
+	}
+	now := time.Now()
+	h.mu.Lock()
+	if h.held == nil {
+		h.held = make(map[string]heldMessage)
+	}
+	if _, replacing := h.held[sessionID]; !replacing && len(h.held) >= maxHeldMessages {
+		for id, held := range h.held {
+			if !now.Before(held.expires) {
+				delete(h.held, id)
+			}
+		}
+		if len(h.held) >= maxHeldMessages {
+			h.mu.Unlock()
+			return false, ErrRealtimeConnectionNotFound
+		}
+	}
+	h.held[sessionID] = heldMessage{message: message, expires: now.Add(ttl)}
+	h.mu.Unlock()
+	// The lane may have opened between the failed send and the hold.
+	h.sendHeld(sessionID)
+	return false, nil
+}
+
+// sendHeld sends and forgets the message held for sessionID, if one is held
+// and has not expired.
+func (h *RealtimeHub) sendHeld(sessionID string) {
+	h.mu.Lock()
+	held, ok := h.held[sessionID]
+	if !ok {
+		h.mu.Unlock()
+		return
+	}
+	if lane := h.connections[sessionID]; lane == nil {
+		h.mu.Unlock()
+		return
+	}
+	delete(h.held, sessionID)
+	h.mu.Unlock()
+	if time.Now().Before(held.expires) {
+		_ = h.Send(sessionID, held.message)
+	}
 }
 
 // Unregister removes the active realtime connection for the given registration
