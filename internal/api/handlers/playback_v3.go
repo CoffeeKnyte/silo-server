@@ -5913,9 +5913,7 @@ func (h *PlaybackHandler) replanPlaybackApplicationV3(r *http.Request, sessionID
 		}
 	}
 	h.raceCopySafetyV3(updated.EffectiveMediaFileID, response.PlaybackPlan)
-	// Off the request: the replan's locks are still held here, and a stalled
-	// socket must not delay its answer.
-	go h.noticeReplanAudioLanguageChangeV3(context.WithoutCancel(r.Context()), sessionID, record, &updated, response.PlaybackPlan)
+	h.noticeReplanAudioLanguageChangeV3(r.Context(), sessionID, record, &updated, response.PlaybackPlan)
 	return response, nil
 }
 

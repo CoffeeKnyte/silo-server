@@ -49,6 +49,9 @@ type RealtimeHub struct {
 	// held keeps the one message per session that SendWhenConnected could not
 	// send yet, until the session's lane opens or the message expires.
 	held map[string]heldMessage
+	// heldEpoch counts holds and clears, so a send that lost its lane puts its
+	// message back only when nothing replaced or cleared it meanwhile.
+	heldEpoch uint64
 }
 
 // heldMessage is a message waiting for its session's lane.
@@ -153,6 +156,7 @@ func (h *RealtimeHub) SendWhenConnected(sessionID string, message any, ttl time.
 		}
 	}
 	h.held[sessionID] = heldMessage{message: message, expires: now.Add(ttl)}
+	h.heldEpoch++
 	h.mu.Unlock()
 	// The lane may have opened between the failed send and the hold.
 	h.sendHeld(sessionID)
@@ -168,6 +172,7 @@ func (h *RealtimeHub) ClearHeld(sessionID string) {
 	}
 	h.mu.Lock()
 	delete(h.held, sessionID)
+	h.heldEpoch++
 	h.mu.Unlock()
 }
 
@@ -184,13 +189,14 @@ func (h *RealtimeHub) sendHeld(sessionID string) {
 		return
 	}
 	delete(h.held, sessionID)
+	epoch := h.heldEpoch
 	h.mu.Unlock()
 	if !time.Now().Before(held.expires) {
 		return
 	}
 	if err := h.Send(sessionID, held.message); errors.Is(err, ErrRealtimeConnectionNotFound) {
 		h.mu.Lock()
-		if _, newer := h.held[sessionID]; !newer {
+		if h.heldEpoch == epoch {
 			h.held[sessionID] = held
 		}
 		h.mu.Unlock()

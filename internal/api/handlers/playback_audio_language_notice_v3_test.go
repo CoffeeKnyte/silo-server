@@ -146,7 +146,9 @@ func TestReplanNoticesAudioLanguageChange(t *testing.T) {
 	if back.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
 		t.Fatalf("original replan played file %d, want the 4K source %d", back.PlaybackPlan.EffectiveMediaFileID, f.source.ID)
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The replan decided before it answered: a notice would already be on
+	// its way, and the earlier one has arrived.
+	time.Sleep(20 * time.Millisecond)
 	if got := conn.notices(t); len(got) != 1 {
 		t.Fatalf("returning to English added notices: %q", got)
 	}
@@ -163,7 +165,6 @@ func TestReplanDropsStaleHeldNotice(t *testing.T) {
 	if back.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
 		t.Fatalf("original replan played file %d, want the 4K source %d", back.PlaybackPlan.EffectiveMediaFileID, f.source.ID)
 	}
-	time.Sleep(50 * time.Millisecond)
 	conn := &noticeTestConn{}
 	hub.Register(f.started.SessionID, conn)
 	if got := conn.notices(t); len(got) != 0 {
@@ -178,6 +179,19 @@ func TestStartNoticeWaitsForPlayer(t *testing.T) {
 	hub.Register(f.started.SessionID, conn)
 	if got := conn.notices(t); len(got) != 1 || got[0] != frenchDubNoticeV3 {
 		t.Fatalf("notices = %q, want %q", got, frenchDubNoticeV3)
+	}
+}
+
+func TestOtherPartOfSameVersion(t *testing.T) {
+	single := &models.MediaFile{ID: 1}
+	part1 := &models.MediaFile{ID: 2, PresentationPartIndex: 1, PresentationPartTotal: 2, PresentationGroupKey: "a"}
+	part2 := &models.MediaFile{ID: 3, PresentationPartIndex: 2, PresentationPartTotal: 2, PresentationGroupKey: "a"}
+	otherPart1 := &models.MediaFile{ID: 4, PresentationPartIndex: 2, PresentationPartTotal: 2, PresentationGroupKey: "b"}
+	if !otherPartOfSameVersionV3(part1, part2) {
+		t.Error("parts of one version must count as the same version")
+	}
+	if otherPartOfSameVersionV3(single, part1) || otherPartOfSameVersionV3(part1, single) || otherPartOfSameVersionV3(part1, otherPart1) {
+		t.Error("a single file and a multi-part version, or two multi-part versions, are different versions")
 	}
 }
 

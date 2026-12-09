@@ -93,8 +93,7 @@ func audioLanguageNoticeMessageV3(wanted, playing string) (title, message string
 // It is a best effort: a player that never opens its realtime socket, or a
 // client that does not show display_message, gets no notice.
 func (h *PlaybackHandler) noticeAudioLanguageChangeV3(ctx context.Context, sessionID string, from *models.MediaFile, fromIndex int, to *models.MediaFile, toIndex int) {
-	// Resuming into another part of a multi-part item is not another version.
-	if from == nil || to == nil || from.ID == to.ID || from.PresentationPartIndex != to.PresentationPartIndex {
+	if from == nil || to == nil || from.ID == to.ID || otherPartOfSameVersionV3(from, to) {
 		return
 	}
 	if wanted, playing, changed := audioLanguageChangeV3(from, fromIndex, to, toIndex); changed {
@@ -103,8 +102,9 @@ func (h *PlaybackHandler) noticeAudioLanguageChangeV3(ctx context.Context, sessi
 }
 
 // noticeReplanAudioLanguageChangeV3 is noticeAudioLanguageChangeV3 for a
-// replan that moved playback to another version. A notice still held for the
-// version left behind is dropped first. The viewer is told when the new
+// replan that moved playback to another version. It runs before the replan
+// answers, so a notice still held for the version left behind is dropped
+// before the player can connect for it. The viewer is told when the new
 // version's language is not the one they chose and is either new to this
 // session or follows a new choice: a session that already fell back to a dub
 // is not told again, one that returns to the viewer's language is not told at
@@ -120,7 +120,7 @@ func (h *PlaybackHandler) noticeReplanAudioLanguageChangeV3(ctx context.Context,
 		return
 	}
 	to, err := h.fileResolver.GetByID(ctx, updated.EffectiveMediaFileID)
-	if err != nil || to == nil || from.PresentationPartIndex != to.PresentationPartIndex {
+	if err != nil || to == nil || otherPartOfSameVersionV3(from, to) {
 		return
 	}
 	was := noticeLanguageV3(audioTrackLanguageAtV3(from, selectedAudioIndexV3(&previous.CurrentPlan, from, -1)))
@@ -137,6 +137,13 @@ func (h *PlaybackHandler) noticeReplanAudioLanguageChangeV3(ctx context.Context,
 		return
 	}
 	h.sendAudioLanguageNoticeV3(ctx, sessionID, wanted, playing, from.ID, to.ID)
+}
+
+// otherPartOfSameVersionV3 reports a move between parts of one multi-part
+// version, such as a resume into its second part: not another version.
+func otherPartOfSameVersionV3(from, to *models.MediaFile) bool {
+	return from.PresentationPartTotal > 1 && to.PresentationPartTotal > 1 &&
+		from.PresentationGroupKey == to.PresentationGroupKey && from.PresentationPartIndex != to.PresentationPartIndex
 }
 
 // desiredAudioLanguageNoticeV3 is the language of the audio track the viewer
@@ -162,9 +169,18 @@ func (h *PlaybackHandler) sendAudioLanguageNoticeV3(ctx context.Context, session
 	}
 	command.Reason = audioLanguageNoticeReason
 	command.IssuedBy = &playback.CommandIssuedBy{Kind: "server"}
-	if err := h.CommandDispatcher.DispatchWhenConnected(command, audioLanguageNoticeTTL); err != nil {
-		slog.InfoContext(ctx, "audio language notice not sent", logComponentKey, playbackLogValueV3, "session", sessionID, "error", err)
-		return
+	dispatch := func(ctx context.Context) {
+		if err := h.CommandDispatcher.DispatchWhenConnected(command, audioLanguageNoticeTTL); err != nil {
+			slog.InfoContext(ctx, "audio language notice not sent", logComponentKey, playbackLogValueV3, "session", sessionID, "error", err)
+		}
+	}
+	if h.RealtimeHub.HasLane(sessionID) {
+		// A socket write can stall for its whole timeout; the start or replan
+		// answers without waiting for it. Holding for a later socket is
+		// immediate.
+		go dispatch(context.WithoutCancel(ctx))
+	} else {
+		dispatch(ctx)
 	}
 	slog.InfoContext(ctx, "playback version plays another audio language", logComponentKey, playbackLogValueV3,
 		"session", sessionID, "from_file_id", fromID, "effective_file_id", toID, "wanted_language", wanted, "playing_language", playing)
