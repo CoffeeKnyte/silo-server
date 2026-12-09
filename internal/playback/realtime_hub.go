@@ -159,23 +159,41 @@ func (h *RealtimeHub) SendWhenConnected(sessionID string, message any, ttl time.
 	return false, nil
 }
 
-// sendHeld sends and forgets the message held for sessionID, if one is held
-// and has not expired.
+// ClearHeld forgets the message held for sessionID, if any: what it said is
+// no longer true, as when a replan moved playback to another version before
+// the player connected.
+func (h *RealtimeHub) ClearHeld(sessionID string) {
+	if h == nil || sessionID == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(h.held, sessionID)
+	h.mu.Unlock()
+}
+
+// sendHeld sends and forgets the message held for sessionID, if one is held,
+// has not expired, and the session's lane is open. A send that finds the lane
+// closed again puts the message back for the next connection, unless a newer
+// one took its place.
 func (h *RealtimeHub) sendHeld(sessionID string) {
 	h.mu.Lock()
 	held, ok := h.held[sessionID]
-	if !ok {
-		h.mu.Unlock()
-		return
-	}
-	if lane := h.connections[sessionID]; lane == nil {
+	lane := h.connections[sessionID]
+	if !ok || lane == nil {
 		h.mu.Unlock()
 		return
 	}
 	delete(h.held, sessionID)
 	h.mu.Unlock()
-	if time.Now().Before(held.expires) {
-		_ = h.Send(sessionID, held.message)
+	if !time.Now().Before(held.expires) {
+		return
+	}
+	if err := h.Send(sessionID, held.message); errors.Is(err, ErrRealtimeConnectionNotFound) {
+		h.mu.Lock()
+		if _, newer := h.held[sessionID]; !newer {
+			h.held[sessionID] = held
+		}
+		h.mu.Unlock()
 	}
 }
 

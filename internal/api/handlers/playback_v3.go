@@ -2544,7 +2544,11 @@ func (h *PlaybackHandler) startPlaybackApplicationV3(r *http.Request, body []byt
 		return h.refuseStartV3(r.Context(), userID, profileID, req, requestDigests, requestedFile.ID, effectiveFile.ID, statusErr)
 	}
 	timings.mark("response_ready")
-	h.noticeAudioLanguageChangeV3(r.Context(), response.SessionID, requestedFile, intent.audioIndex, effectiveFile, selectedAudioIndexV3(response.PlaybackPlan, effectiveFile, audioIndex))
+	// A start that lost the idempotency race answers with the winner's
+	// decision, which the winner already noticed.
+	if result.Plan != nil && response.PlaybackPlan != nil && response.PlaybackPlan.PlanID == result.Plan.PlanID {
+		h.noticeAudioLanguageChangeV3(r.Context(), response.SessionID, requestedFile, intent.audioIndex, effectiveFile, selectedAudioIndexV3(response.PlaybackPlan, effectiveFile, audioIndex))
+	}
 	return response, nil
 }
 
@@ -5909,7 +5913,9 @@ func (h *PlaybackHandler) replanPlaybackApplicationV3(r *http.Request, sessionID
 		}
 	}
 	h.raceCopySafetyV3(updated.EffectiveMediaFileID, response.PlaybackPlan)
-	h.noticeReplanAudioLanguageChangeV3(r.Context(), sessionID, record, &updated, response.PlaybackPlan)
+	// Off the request: the replan's locks are still held here, and a stalled
+	// socket must not delay its answer.
+	go h.noticeReplanAudioLanguageChangeV3(context.WithoutCancel(r.Context()), sessionID, record, &updated, response.PlaybackPlan)
 	return response, nil
 }
 

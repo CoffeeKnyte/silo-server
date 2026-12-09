@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Silo-Server/silo-server/internal/models"
 	"github.com/Silo-Server/silo-server/internal/playback"
@@ -42,6 +43,19 @@ func (c *noticeTestConn) notices(t *testing.T) []string {
 		texts = append(texts, payload[displayMessageTitleKey]+": "+payload[displayMessageTextKey])
 	}
 	return texts
+}
+
+// waitNotices waits for the replan's notice, which is sent off the request.
+func (c *noticeTestConn) waitNotices(t *testing.T, want int) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got := c.notices(t)
+		if len(got) >= want || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func withNoticeHubV3(handler *PlaybackHandler) *playback.RealtimeHub {
@@ -90,9 +104,8 @@ func TestStartNoticesAudioLanguageChange(t *testing.T) {
 	}
 }
 
-// A quality replan that moves to a 1080p dub tells a connected player at
-// once, and a later replan that stays on the dub does not tell it again.
-func TestReplanNoticesAudioLanguageChangeOnce(t *testing.T) {
+func dubNoticeFixtureV3(t *testing.T, quality string) (*versionChangeFixtureV3, *playback.RealtimeHub) {
+	t.Helper()
 	var hub *playback.RealtimeHub
 	f := newVersionChangeFixtureV3(t, func(f *versionChangeFixtureV3) {
 		hub = withNoticeHubV3(f.handler)
@@ -103,9 +116,18 @@ func TestReplanNoticesAudioLanguageChangeOnce(t *testing.T) {
 		f.startRequest.AudioTrackIndex = &english
 		f.startRequest.AudioTrackID = playback.TrackIDV3(f.source.ID, "audio", english)
 		f.startRequest.SubtitleTrackIndex, f.startRequest.SubtitleTrackID = nil, ""
-		f.startRequest.QualityPreference = playback.QualityOriginalV3
+		f.startRequest.QualityPreference = quality
 	})
 	t.Cleanup(func() { f.handler.tm.CloseTranscodeSession(f.started.SessionID, "") })
+	return f, hub
+}
+
+const frenchDubNoticeV3 = "Audio language changed: This version has no English audio, so it plays in French."
+
+// A quality replan that moves a connected player to a 1080p dub tells it, and
+// a replan back to the viewer's language does not.
+func TestReplanNoticesAudioLanguageChange(t *testing.T) {
+	f, hub := dubNoticeFixtureV3(t, playback.QualityOriginalV3)
 	if f.started.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
 		t.Fatalf("start played file %d, want the 4K source %d", f.started.PlaybackPlan.EffectiveMediaFileID, f.source.ID)
 	}
@@ -116,17 +138,46 @@ func TestReplanNoticesAudioLanguageChangeOnce(t *testing.T) {
 	if dub.PlaybackPlan.EffectiveMediaFileID != f.alternate.ID {
 		t.Fatalf("1080p replan played file %d, want the 1080p version %d", dub.PlaybackPlan.EffectiveMediaFileID, f.alternate.ID)
 	}
-	want := "Audio language changed: This version has no English audio, so it plays in French."
-	if got := conn.notices(t); len(got) != 1 || got[0] != want {
-		t.Fatalf("notices after the 1080p replan = %q, want %q", got, want)
+	if got := conn.waitNotices(t, 1); len(got) != 1 || got[0] != frenchDubNoticeV3 {
+		t.Fatalf("notices after the 1080p replan = %q, want %q", got, frenchDubNoticeV3)
 	}
 
 	back := f.replan(t, dub, "dub-notice-0002", playback.ReplanOperationQualityChangeV3, playback.QualityOriginalV3, dub.PlaybackPlan.SelectedTracks)
 	if back.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
 		t.Fatalf("original replan played file %d, want the 4K source %d", back.PlaybackPlan.EffectiveMediaFileID, f.source.ID)
 	}
+	time.Sleep(50 * time.Millisecond)
 	if got := conn.notices(t); len(got) != 1 {
 		t.Fatalf("returning to English added notices: %q", got)
+	}
+}
+
+// A start's notice held for a player that has not connected is dropped when a
+// replan moves playback back to the viewer's language first.
+func TestReplanDropsStaleHeldNotice(t *testing.T) {
+	f, hub := dubNoticeFixtureV3(t, "1080p")
+	if f.started.PlaybackPlan.EffectiveMediaFileID != f.alternate.ID {
+		t.Fatalf("start played file %d, want the 1080p version %d", f.started.PlaybackPlan.EffectiveMediaFileID, f.alternate.ID)
+	}
+	back := f.replan(t, f.started, "stale-notice-0001", playback.ReplanOperationQualityChangeV3, playback.QualityOriginalV3, f.started.PlaybackPlan.SelectedTracks)
+	if back.PlaybackPlan.EffectiveMediaFileID != f.source.ID {
+		t.Fatalf("original replan played file %d, want the 4K source %d", back.PlaybackPlan.EffectiveMediaFileID, f.source.ID)
+	}
+	time.Sleep(50 * time.Millisecond)
+	conn := &noticeTestConn{}
+	hub.Register(f.started.SessionID, conn)
+	if got := conn.notices(t); len(got) != 0 {
+		t.Fatalf("a player that connects after the replan got %q", got)
+	}
+}
+
+// Without the replan, the held start notice reaches the player.
+func TestStartNoticeWaitsForPlayer(t *testing.T) {
+	f, hub := dubNoticeFixtureV3(t, "1080p")
+	conn := &noticeTestConn{}
+	hub.Register(f.started.SessionID, conn)
+	if got := conn.notices(t); len(got) != 1 || got[0] != frenchDubNoticeV3 {
+		t.Fatalf("notices = %q, want %q", got, frenchDubNoticeV3)
 	}
 }
 

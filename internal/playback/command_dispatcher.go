@@ -90,6 +90,13 @@ func (d *CommandDispatcher) DispatchWhenConnected(command CommandEnvelope, ttl t
 	return err
 }
 
+// ClearHeld forgets a notice DispatchWhenConnected is holding for sessionID.
+func (d *CommandDispatcher) ClearHeld(sessionID string) {
+	if d != nil {
+		d.hub.ClearHeld(sessionID)
+	}
+}
+
 func (d *CommandDispatcher) DispatchToUser(
 	userID int,
 	build func(session *Session) (CommandEnvelope, time.Duration, func(), error),

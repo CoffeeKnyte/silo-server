@@ -511,10 +511,12 @@ The server sends a `display_message` of its own (`issued_by.kind` is
 `server`, `reason` is `audio_language_changed`, with a `title`) when a start
 or replan plays another version of the item whose audio is in a different
 language from the one the viewer chose, for example a 1080p copy that carries
-only a dub of a 4K movie. The plan is unchanged; the notice only says so. A
-start's notice is held until the player opens its socket, for up to two
-minutes, and a replan's is sent at once. A replan that stays on that language,
-or returns to the viewer's, sends none.
+only a dub of a 4K movie. The plan is unchanged; the notice only says so. It
+is sent from the process that planned the start or replan, and held there for
+up to two minutes until the player's socket is open on that process, so it
+relies on the same session affinity as the socket. A replan that moves to
+another version drops a start notice still held, and sends none when it stays
+on that language or returns to the viewer's.
 
 As soon as the socket is open, the player can receive an administrator's
 `stop`, `terminate`, or `display_message`, and the `server_restarting` notice;

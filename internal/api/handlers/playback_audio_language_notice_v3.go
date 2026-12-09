@@ -93,7 +93,8 @@ func audioLanguageNoticeMessageV3(wanted, playing string) (title, message string
 // It is a best effort: a player that never opens its realtime socket, or a
 // client that does not show display_message, gets no notice.
 func (h *PlaybackHandler) noticeAudioLanguageChangeV3(ctx context.Context, sessionID string, from *models.MediaFile, fromIndex int, to *models.MediaFile, toIndex int) {
-	if from == nil || to == nil || from.ID == to.ID {
+	// Resuming into another part of a multi-part item is not another version.
+	if from == nil || to == nil || from.ID == to.ID || from.PresentationPartIndex != to.PresentationPartIndex {
 		return
 	}
 	if wanted, playing, changed := audioLanguageChangeV3(from, fromIndex, to, toIndex); changed {
@@ -102,35 +103,49 @@ func (h *PlaybackHandler) noticeAudioLanguageChangeV3(ctx context.Context, sessi
 }
 
 // noticeReplanAudioLanguageChangeV3 is noticeAudioLanguageChangeV3 for a
-// replan that moved playback to another version. The viewer is told only when
-// the new version's language is neither the one they chose nor the one that
-// was already playing, so a session that already fell back to a dub is not
-// told again, and one that returns to the viewer's language is not told at all.
+// replan that moved playback to another version. A notice still held for the
+// version left behind is dropped first. The viewer is told when the new
+// version's language is not the one they chose and is either new to this
+// session or follows a new choice: a session that already fell back to a dub
+// is not told again, one that returns to the viewer's language is not told at
+// all, and a viewer who picks another language that the new version lacks is.
 func (h *PlaybackHandler) noticeReplanAudioLanguageChangeV3(ctx context.Context, sessionID string, previous, updated *playback.AttemptRecordV3, plan *playback.PlanV3) {
 	if h == nil || h.fileResolver == nil || previous == nil || updated == nil || plan == nil ||
 		previous.EffectiveMediaFileID == updated.EffectiveMediaFileID {
 		return
 	}
+	h.CommandDispatcher.ClearHeld(sessionID)
 	from, err := h.fileResolver.GetByID(ctx, previous.EffectiveMediaFileID)
 	if err != nil || from == nil {
 		return
 	}
 	to, err := h.fileResolver.GetByID(ctx, updated.EffectiveMediaFileID)
-	if err != nil || to == nil {
+	if err != nil || to == nil || from.PresentationPartIndex != to.PresentationPartIndex {
 		return
 	}
 	was := noticeLanguageV3(audioTrackLanguageAtV3(from, selectedAudioIndexV3(&previous.CurrentPlan, from, -1)))
 	playing := noticeLanguageV3(audioTrackLanguageAtV3(to, selectedAudioIndexV3(plan, to, -1)))
-	wanted := was
-	if updated.DesiredTracks != nil && updated.DesiredTracks.Audio != nil {
-		if chosen := noticeLanguageV3(updated.DesiredTracks.Audio.Track.Language); chosen != "" {
-			wanted = chosen
-		}
+	chosenBefore := desiredAudioLanguageNoticeV3(previous.DesiredTracks)
+	wanted := desiredAudioLanguageNoticeV3(updated.DesiredTracks)
+	if wanted == "" {
+		wanted = was
 	}
-	if wanted == "" || playing == "" || playing == wanted || playing == was {
+	if wanted == "" || playing == "" || playing == wanted {
+		return
+	}
+	if playing == was && chosenBefore == wanted {
 		return
 	}
 	h.sendAudioLanguageNoticeV3(ctx, sessionID, wanted, playing, from.ID, to.ID)
+}
+
+// desiredAudioLanguageNoticeV3 is the language of the audio track the viewer
+// chose, as the notice compares it, or empty.
+func desiredAudioLanguageNoticeV3(desired *playback.DesiredTracksV3) string {
+	if desired == nil || desired.Audio == nil {
+		return ""
+	}
+	return noticeLanguageV3(desired.Audio.Track.Language)
 }
 
 // sendAudioLanguageNoticeV3 sends the notice now, or when the player opens
@@ -148,7 +163,7 @@ func (h *PlaybackHandler) sendAudioLanguageNoticeV3(ctx context.Context, session
 	command.Reason = audioLanguageNoticeReason
 	command.IssuedBy = &playback.CommandIssuedBy{Kind: "server"}
 	if err := h.CommandDispatcher.DispatchWhenConnected(command, audioLanguageNoticeTTL); err != nil {
-		slog.DebugContext(ctx, "audio language notice not sent", logComponentKey, playbackLogValueV3, "session", sessionID, "error", err)
+		slog.InfoContext(ctx, "audio language notice not sent", logComponentKey, playbackLogValueV3, "session", sessionID, "error", err)
 		return
 	}
 	slog.InfoContext(ctx, "playback version plays another audio language", logComponentKey, playbackLogValueV3,

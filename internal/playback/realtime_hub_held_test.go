@@ -43,6 +43,19 @@ func TestRealtimeHubSendWhenConnected(t *testing.T) {
 		}
 	})
 
+	t.Run("a cleared message is not sent", func(t *testing.T) {
+		hub := NewRealtimeHub()
+		if _, err := hub.SendWhenConnected("s1", "stale", time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		hub.ClearHeld("s1")
+		conn := &dispatchTestConn{}
+		hub.Register("s1", conn)
+		if len(conn.sent()) != 0 {
+			t.Fatalf("messages = %v, want none", conn.sent())
+		}
+	})
+
 	t.Run("an expired message is dropped", func(t *testing.T) {
 		hub := NewRealtimeHub()
 		if _, err := hub.SendWhenConnected("s1", "stale", time.Nanosecond); err != nil {
