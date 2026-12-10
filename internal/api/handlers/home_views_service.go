@@ -34,6 +34,7 @@ func (h *SectionHandler) HomeSections(ctx context.Context, viewer SectionViewer)
 // no items as the frozen v1 endpoint always has, leaving out only an
 // off-season seasonal row and one that hiding watched titles emptied.
 func (h *SectionHandler) homeSections(ctx context.Context, viewer SectionViewer, keepEmptyRows bool) (SectionsView, error) {
+	ctx = h.withHomeMaturityCap(ctx)
 	start := time.Now()
 	resolved, libraryIDs, accessFilter, profileID, err := h.loadResolvedHomeSections(ctx)
 	if err != nil {
@@ -111,6 +112,7 @@ func (h *SectionHandler) HomeSectionItems(ctx context.Context, sectionID string,
 // whose items cannot be fetched answers with no items, as the frozen v1
 // endpoint always has.
 func (h *SectionHandler) homeSectionItems(ctx context.Context, sectionID string, viewer SectionViewer, emptyOnFetchError bool) (SectionView, error) {
+	ctx = h.withHomeMaturityCap(ctx)
 	resolved, libraryIDs, accessFilter, profileID, err := h.loadResolvedHomeSections(ctx)
 	if err != nil {
 		return SectionView{}, apiError(http.StatusInternalServerError, "internal_error", "Failed to load sections")
@@ -232,6 +234,7 @@ func (h *SectionHandler) HomeLayoutWithItems(ctx context.Context, viewer Section
 }
 
 func (h *SectionHandler) homeLayoutWithItems(ctx context.Context, viewer SectionViewer, includeItems int, budget time.Duration) (HomeLayoutView, error) {
+	ctx = h.withHomeMaturityCap(ctx)
 	resolved, libraryIDs, accessFilter, profileID, err := h.loadResolvedHomeSections(ctx)
 	if err != nil {
 		return HomeLayoutView{}, apiError(http.StatusInternalServerError, "internal_error", "Failed to load sections")

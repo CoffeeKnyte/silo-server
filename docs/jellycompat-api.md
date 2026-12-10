@@ -151,6 +151,10 @@ row's items, at most its item limit and 100, with Latest's `IsPlayed`,
 not a library to browse. The views are not media folders, so
 `/Library/MediaFolders` leaves them out.
 
+Every `/Items/Latest` read, for a view or a library, applies the server's
+[home maturity cap](admin-settings-api.md#home-maturity-cap) as native Home
+does.
+
 `SubtitleMode` sets both `playback.subtitle_mode` and
 `playback.show_forced_subtitles`, so it reads back unchanged and native clients
 behave the same way:

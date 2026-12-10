@@ -59,6 +59,8 @@ func TestNormalizeAdminSettingRejectsInvalidValues(t *testing.T) {
 		{key: "direct_connections.announced_endpoints", value: "bad_host:5"},
 		{key: "database.max_connections", value: "0"},
 		{key: "metadata.cache_images", value: "maybe"},
+		// A home cap Silo cannot read would empty every capped row.
+		{key: AccessHomeMaxContentRatingSettingKey, value: "Not for kids"},
 		{key: ChapterThumbnailSoftwareToneMapSettingKey, value: "maybe"},
 		{key: PlaybackTranscodeHardwareToneMapSettingKey, value: "maybe"},
 		{key: PlaybackTranscodeSoftwareToneMapSettingKey, value: "maybe"},
@@ -142,6 +144,8 @@ func TestNormalizeAdminSettingAcceptsDirectConnectionValues(t *testing.T) {
 		// Zero turns the paused-session timeout off.
 		{key: playback.PausedSessionTimeoutSettingKey, value: "0", want: "0"},
 		{key: playback.PausedSessionTimeoutSettingKey, value: "1440", want: "1440"},
+		{key: AccessHomeMaxContentRatingSettingKey, value: " TV-14 ", want: "TV-14"},
+		{key: AccessHomeMaxContentRatingSettingKey, value: "", want: ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.key, func(t *testing.T) {

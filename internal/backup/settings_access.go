@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Silo-Server/silo-server/internal/access"
 	"github.com/Silo-Server/silo-server/internal/config"
 	"github.com/Silo-Server/silo-server/internal/markers"
 	"github.com/Silo-Server/silo-server/internal/ratelimit"
@@ -59,6 +60,9 @@ var accessSettings = func() map[string]widerFunc {
 			}
 			return allow(restored) && !allow(live)
 		},
+		// What every profile's home rows show.
+		config.AccessHomeMaxContentRatingSettingKey: looserHomeCeiling,
+		config.AccessHomeHideUnratedSettingKey:      off,
 		// Where this server's traffic and trust reach.
 		"notifications.webhooks.allow_private_destinations": on,
 		"media_servers.allow_private_destinations":          on,
@@ -143,6 +147,14 @@ func on(restored, live string) bool {
 
 // off: a requirement that grants more when false.
 func off(restored, live string) bool { return on(live, restored) }
+
+// looserHomeCeiling: a home maturity cap that grants more when it admits an
+// older age, or is empty (no cap). A cap that resolves to no age blocks
+// everything, so it grants the least.
+func looserHomeCeiling(restored, live string) bool {
+	restored, live = strings.TrimSpace(restored), strings.TrimSpace(live)
+	return restored != live && access.StricterCeiling(restored, live) == live
+}
 
 // shorterPasswordMinimum: a password minimum that grants more when shorter,
 // compared as the server applies it. A value outside the setting's range

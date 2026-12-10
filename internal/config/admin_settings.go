@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Silo-Server/silo-server/internal/access"
 	"github.com/Silo-Server/silo-server/internal/ai/reasoning"
 	"github.com/Silo-Server/silo-server/internal/lang"
 	"github.com/Silo-Server/silo-server/internal/models"
@@ -92,6 +93,20 @@ const (
 	AccessUnratedContentHide  = "hide"
 	AccessUnratedContentAllow = "allow"
 )
+
+// AccessHomeMaxContentRatingSettingKey caps what the rows of the home screen
+// show, for every profile: a content rating ("PG-13", "TV-14") read the way a
+// profile's max_content_rating is, so any rating system Silo recognizes
+// works. Empty, the default, caps nothing. Search, library pages, item
+// detail and playback are not affected, and neither are the viewer's own
+// rows (Continue Watching, Next Up, Watchlist, Favorites, personal
+// collections). See access.HomeMaturityCap.
+const AccessHomeMaxContentRatingSettingKey = "access.home_max_content_rating"
+
+// AccessHomeHideUnratedSettingKey also keeps titles with no rating out of the
+// rows AccessHomeMaxContentRatingSettingKey caps. It has no effect while that
+// setting is empty.
+const AccessHomeHideUnratedSettingKey = "access.home_hide_unrated"
 
 // PlaybackKeyframePlaylistSettingKey serves copy-remux HLS as one complete
 // playlist planned from the source's keyframes, instead of FFmpeg's growing
@@ -540,6 +555,8 @@ var adminSettingDefaults = map[string]string{
 	PlaybackTranscodeSoftwareToneMapSettingKey:       "true",
 	CatalogScopeVersionsToLibrarySettingKey:          "false",
 	AccessUnratedContentSettingKey:                   AccessUnratedContentHide,
+	AccessHomeMaxContentRatingSettingKey:             "",
+	AccessHomeHideUnratedSettingKey:                  "false",
 	CatalogExtraRatingSourcesSettingKey:              "",
 	"playback.watched_threshold":                     "90",
 	"playback.min_resume_threshold":                  "5",
@@ -813,7 +830,7 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 	case DirectConnectionsEnabledSettingKey, DirectConnectionsPortMappingSettingKey, "metadata.cache_images", "playback.transcode_enabled", PlaybackAllowHEVCEncodingSettingKey, PlaybackPreferLowerVersionTranscodeSettingKey,
 		PlaybackKeyframePlaylistSettingKey, PlaybackBandwidthProbeAutomaticSettingKey,
 		ChapterThumbnailSoftwareToneMapSettingKey, PlaybackTranscodeHardwareToneMapSettingKey,
-		PlaybackTranscodeSoftwareToneMapSettingKey, CatalogScopeVersionsToLibrarySettingKey,
+		PlaybackTranscodeSoftwareToneMapSettingKey, CatalogScopeVersionsToLibrarySettingKey, AccessHomeHideUnratedSettingKey,
 		Allow4KTranscodeSettingKey, playback.TranscodeThrottleEnabledSettingKey, "audiobookshelf_compat.enabled",
 		"jellyfin_compat.enabled", "jellyfin_compat.web_enabled", JellyfinCompatAddressStreamGrantSettingKey, "recommendations.enabled",
 		"subtitle_ai.enabled", "subtitle_ai.transcribe_enabled", "metadata_ai.enabled", "subtitles.auto_sync",
@@ -869,6 +886,16 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 
 	case AccessUnratedContentSettingKey:
 		return normalizeAdminEnum(key, value, AccessUnratedContentHide, AccessUnratedContentAllow)
+	case AccessHomeMaxContentRatingSettingKey:
+		// A cap that resolves to no age would empty every capped row, so
+		// only a rating Silo can read is stored.
+		if value == "" {
+			return "", nil
+		}
+		if _, ok := access.AgeForCeiling(value); !ok {
+			return "", fmt.Errorf("%s must be a content rating such as PG-13 or TV-14, or empty for no cap", key)
+		}
+		return value, nil
 
 	case CatalogExtraRatingSourcesSettingKey:
 		return normalizeRatingSourceList(key, value)

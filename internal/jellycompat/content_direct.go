@@ -19,6 +19,7 @@ import (
 	"github.com/Silo-Server/silo-server/internal/ctxerr"
 	"github.com/Silo-Server/silo-server/internal/logredact"
 	"github.com/Silo-Server/silo-server/internal/models"
+	"github.com/Silo-Server/silo-server/internal/sections"
 	"github.com/Silo-Server/silo-server/internal/userstore"
 )
 
@@ -465,6 +466,11 @@ func (s *directContentService) BrowseItems(ctx context.Context, session *Session
 		AudioLanguages:          splitCommaValues([]string{params.Get("audio_languages")}),
 		SubtitleLanguages:       splitCommaValues([]string{params.Get("subtitle_languages")}),
 		MaxPlaybackQuality:      filter.MaxPlaybackQuality,
+	}
+	// Only /Items/Latest puts a home maturity cap on the context, which the
+	// Latest rails of Jellyfin clients' home screens read.
+	if homeCap, ok := sections.HomeMaturityCapFrom(ctx); ok {
+		filters.MaturityLimits = homeCap.Apply(filters.MaturityLimits)
 	}
 	if collectionID := params.Get("collection_id"); collectionID != "" {
 		filters.RestrictToLibraryCollection(collectionID)

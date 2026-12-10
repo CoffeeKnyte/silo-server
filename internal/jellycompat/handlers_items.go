@@ -85,6 +85,12 @@ type ItemsHandler struct {
 	// sectionLister is optional; when set, Home's collection and custom-filter
 	// rows appear as hub section views (handlers_sections.go).
 	sectionLister hubSectionLister
+	// homeMaturityCap is optional; when set, /Items/Latest, which Jellyfin
+	// clients build their home rails from, applies the server's home maturity
+	// cap like native Home rows (see sections.WithHomeMaturityCap).
+	homeMaturityCap interface {
+		HomeMaturityCap(context.Context) access.HomeMaturityCap
+	}
 	// realtimeMonitoring reads the live server-wide
 	// scanner.realtime_monitoring switch. Nil counts as on, the default.
 	realtimeMonitoring func() bool
@@ -1523,6 +1529,12 @@ func (h *ItemsHandler) HandleLatest(w http.ResponseWriter, r *http.Request) {
 	if query.countOnly {
 		writeJSON(w, http.StatusOK, []baseItemDTO{})
 		return
+	}
+	// Clients build their home rails from Latest, so it is a Home row read:
+	// the section fetches below apply the cap themselves, and the
+	// BrowseItems fallback reads it from the context.
+	if h.homeMaturityCap != nil {
+		r = r.WithContext(sections.WithHomeMaturityCap(r.Context(), h.homeMaturityCap.HomeMaturityCap(r.Context())))
 	}
 
 	// Jellyfin applies HidePlayedInLatest when the client doesn't send

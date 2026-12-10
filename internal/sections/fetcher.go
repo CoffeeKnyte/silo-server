@@ -376,6 +376,9 @@ func (f *Fetcher) fetchOne(ctx context.Context, resolved ResolvedSection, librar
 	defer func() {
 		f.logSlowSectionFetch(resolved, libraryID, libraryIDs, result, time.Since(start), err)
 	}()
+	// Before any cache key is derived from filter, so a capped home row
+	// keys its own entry.
+	filter = applyHomeMaturityCap(ctx, resolved, filter)
 
 	if f.RecommendationReader != nil {
 		switch resolved.SectionType {

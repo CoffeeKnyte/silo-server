@@ -11,11 +11,32 @@ import (
 // has, with a default, so an unset row compares as the server reads it.
 func TestAccessSettingsAreClassified(t *testing.T) {
 	for _, key := range AccessSettingKeys() {
-		// Sharing markers is off unless set, and the standard AI service
-		// tier is the empty value; their comparisons read an unset value as
-		// the server does.
-		if settingDefault(key) == "" && key != markers.SettingShareByDefault && key != config.AIServiceTierSettingKey {
+		// Sharing markers is off unless set, the standard AI service tier is
+		// the empty value, and an empty home cap caps nothing; their
+		// comparisons read an unset value as the server does.
+		if settingDefault(key) == "" && key != markers.SettingShareByDefault && key != config.AIServiceTierSettingKey &&
+			key != config.AccessHomeMaxContentRatingSettingKey {
 			t.Errorf("access setting %s has no default", key)
+		}
+	}
+}
+
+// A restored home maturity cap that admits more than the live one is wider,
+// so a restore keeps the live cap.
+func TestHomeMaturityCapRestoreNeverLoosens(t *testing.T) {
+	for _, tt := range []struct {
+		restored, live string
+		wider          bool
+	}{
+		{"", "PG-13", true},
+		{"R", "PG-13", true},
+		{"PG", "PG-13", false},
+		{"TV-14", "PG-13", false},
+		{"R", "", false},
+	} {
+		access, wider := AccessSettingWider(config.AccessHomeMaxContentRatingSettingKey, tt.restored, tt.live)
+		if !access || wider != tt.wider {
+			t.Errorf("AccessSettingWider(home cap, %q, %q) = %v, %v; want true, %v", tt.restored, tt.live, access, wider, tt.wider)
 		}
 	}
 }

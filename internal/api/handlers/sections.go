@@ -59,6 +59,25 @@ type SectionHandler struct {
 	SeasonalLists interface {
 		RefreshConfig(context.Context, json.RawMessage)
 	}
+	// HomeMaturityCap reads the server's home maturity cap, which the Home
+	// row reads apply (see sections.WithHomeMaturityCap). Nil caps nothing.
+	HomeMaturityCap HomeMaturityCapReader
+}
+
+// HomeMaturityCapReader reads the server-wide home maturity cap
+// (*config.HomeMaturityCapPolicy).
+type HomeMaturityCapReader interface {
+	HomeMaturityCap(context.Context) access.HomeMaturityCap
+}
+
+// withHomeMaturityCap marks ctx as a Home row read under the server's home
+// maturity cap. Only the Home row reads call it; Explore all and library
+// pages read rows uncapped.
+func (h *SectionHandler) withHomeMaturityCap(ctx context.Context) context.Context {
+	if h.HomeMaturityCap == nil {
+		return ctx
+	}
+	return sections.WithHomeMaturityCap(ctx, h.HomeMaturityCap.HomeMaturityCap(ctx))
 }
 
 // refreshSeasonalLists fetches, in the background, the lists saved seasonal

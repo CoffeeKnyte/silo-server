@@ -67,3 +67,33 @@ func TestHidesUnadvised(t *testing.T) {
 		t.Error("a require flag with no limit must not make the limits active")
 	}
 }
+
+// TestHomeMaturityCapOnlyNarrows: the home cap combines with a profile's own
+// limits without ever widening them, and admits an unrated title only when
+// both the profile and the cap would.
+func TestHomeMaturityCapOnlyNarrows(t *testing.T) {
+	cases := []struct {
+		name         string
+		homeCap      HomeMaturityCap
+		limits       MaturityLimits
+		wantCeiling  string
+		wantUnrated  bool
+		wantAdvisory int
+	}{
+		{name: "no cap leaves the limits alone", limits: MaturityLimits{MaxContentRating: "R", AllowedTitleIDs: []string{"a"}}, wantCeiling: "R"},
+		{name: "unlimited profile takes the cap and its unrated titles", homeCap: HomeMaturityCap{MaxContentRating: "PG-13"}, wantCeiling: "PG-13", wantUnrated: true},
+		{name: "unlimited profile with unrated hidden", homeCap: HomeMaturityCap{MaxContentRating: "PG-13", HideUnrated: true}, wantCeiling: "PG-13"},
+		{name: "looser profile ceiling is lowered", homeCap: HomeMaturityCap{MaxContentRating: "TV-14"}, limits: MaturityLimits{MaxContentRating: "R", AllowUnratedContent: true}, wantCeiling: "TV-14", wantUnrated: true},
+		{name: "stricter profile ceiling stays", homeCap: HomeMaturityCap{MaxContentRating: "PG-13"}, limits: MaturityLimits{MaxContentRating: "PG", MaxAdvisoryAge: 10}, wantCeiling: "PG", wantAdvisory: 10},
+		{name: "server hiding unrated from a ceilinged profile is kept", homeCap: HomeMaturityCap{MaxContentRating: "PG-13"}, limits: MaturityLimits{MaxContentRating: "R"}, wantCeiling: "PG-13"},
+	}
+	for _, tc := range cases {
+		got := tc.homeCap.Apply(tc.limits)
+		if got.MaxContentRating != tc.wantCeiling || got.AllowUnratedContent != tc.wantUnrated || got.MaxAdvisoryAge != tc.wantAdvisory {
+			t.Errorf("%s: Apply = %+v, want ceiling %q unrated %v advisory %d", tc.name, got, tc.wantCeiling, tc.wantUnrated, tc.wantAdvisory)
+		}
+		if tc.homeCap.Active() && got.AllowedTitleIDs != nil {
+			t.Errorf("%s: allowed titles %v survive the cap", tc.name, got.AllowedTitleIDs)
+		}
+	}
+}

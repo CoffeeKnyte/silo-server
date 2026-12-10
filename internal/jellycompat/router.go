@@ -147,6 +147,7 @@ func NewRouter(deps Dependencies) chi.Router {
 		sf.AdminDefaults = deps.AdminDefaults
 		sf.CollectionRepo = libraryCollections
 		itemsHandler.sectionsFetcher = sf
+		itemsHandler.homeMaturityCap = config.NewHomeMaturityCapPolicy(deps.SettingsRepo)
 	}
 	itemsHandler.libraryArtwork = deps.LibraryArtwork
 	itemsHandler.realtimeMonitoring = deps.RealtimeMonitoringEnabled
