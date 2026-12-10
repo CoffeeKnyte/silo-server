@@ -40,7 +40,7 @@ func (s *hubOverrideStore) ListSectionOverrides(context.Context, string, string,
 // library the viewer cannot see, and a web-only hero banner must not appear,
 // even by ID, and a non-collection row never does.
 func TestHubSectionViewsFollowHome(t *testing.T) {
-	h := NewItemsHandler(&stubContentService{}, nil, NewResourceIDCodec(), &config.Config{}, nil, nil, nil, nil, nil, nil, nil, nil,
+	h := NewItemsHandler(&stubContentService{}, nil, NewResourceIDCodec(), &config.Config{}, nil, nil, nil, nil, nil, nil, nil,
 		func(context.Context, int, string) catalog.AccessFilter {
 			return catalog.AccessFilter{AllowedLibraryIDs: []int{1}}
 		}, nil)
