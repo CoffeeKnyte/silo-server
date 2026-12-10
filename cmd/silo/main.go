@@ -1328,6 +1328,9 @@ func main() {
 		log.Fatalf("realtime hub start: %v", err)
 	}
 	eventsHub := realtimeHub.EventsHub()
+	// Matches, membership changes and per-item refreshes reach the cache only
+	// as realtime catalog events.
+	sections.WatchCatalogEvents(appCtx, eventsHub)
 	scanRegistry := evt.NewScanRegistry()
 	opsRepo, opsPM, stopOperationalLog := configureOperationalLogging(appCtx, pool, settingsRepo, logStreamHub, quietFilter, nodeID)
 	defer func() {
