@@ -9,8 +9,8 @@ import (
 	"github.com/Silo-Server/silo-server/internal/catalog"
 )
 
-// TestHomeMaturityCapSparesOwnRows: a capped home read narrows discovery
-// rows, keys them apart from uncapped reads of the same row, and leaves the
+// TestHomeMaturityCapSparesOwnRows: a capped page read (home or library)
+// narrows discovery rows, keys them apart from uncapped reads of the same row, and leaves the
 // viewer's own rows and every read without the cap alone.
 func TestHomeMaturityCapSparesOwnRows(t *testing.T) {
 	homeCap := access.HomeMaturityCap{MaxContentRating: "PG-13", HideUnrated: true}
@@ -24,6 +24,12 @@ func TestHomeMaturityCapSparesOwnRows(t *testing.T) {
 	}
 	if resolvedListCacheKey(trending, nil, []int{1}, got) == resolvedListCacheKey(trending, nil, []int{1}, filter) {
 		t.Fatal("capped and uncapped trending rows share a resolved-list cache key")
+	}
+	// A library page row keys its library too, and still apart when capped.
+	random := ResolvedSection{SectionType: SectionRandom, ItemLimit: 20}
+	libraryID := 3
+	if resolvedListCacheKey(random, &libraryID, nil, applyHomeMaturityCap(capped, random, filter)) == resolvedListCacheKey(random, &libraryID, nil, filter) {
+		t.Fatal("capped and uncapped library random rows share a resolved-list cache key")
 	}
 	if got := applyHomeMaturityCap(t.Context(), trending, filter); got.Active() {
 		t.Fatalf("read without the cap was narrowed to %+v", got.MaturityLimits)

@@ -502,18 +502,20 @@ as **Allow HEVC encoding**.
 ## Home maturity cap
 
 `access.home_max_content_rating` is a content-rating ceiling for the rows of
-the home screen, default `""` (no cap). It takes any rating Silo reads for a
-profile's `max_content_rating` (`PG-13`, `TV-14`, `FSK 12`); a value that
-resolves to no age is refused. `access.home_hide_unrated` is a boolean, default
-`false`, that also keeps titles with no rating out of capped rows; it does
-nothing while the cap is empty.
+the home screen and of library pages, default `""` (no cap). It takes any
+rating Silo reads for a profile's `max_content_rating` (`PG-13`, `TV-14`,
+`FSK 12`); a value that resolves to no age is refused. `access.home_hide_unrated`
+is a boolean, default `false`, that also keeps titles with no rating out of
+capped rows; it does nothing while the cap is empty.
 
-The cap narrows each profile's own limits for Home rows only, and never widens
+The cap narrows each profile's own limits for page rows only, and never widens
 them: the stricter ceiling wins, and an unrated title shows only when both the
-profile and the cap admit it. It covers every row on Home except the viewer's
-own (Continue Watching, Next Up, Next in Series, Returning Shows, Watchlist,
-Favorites, and personal collection rows), and Jellyfin `/Items/Latest`, which
-Jellyfin clients build their home rails from. Search, library pages and their
-rows, Explore all, item detail, browse, and playback ignore it. A profile's
-title allowances do not lift a title past the cap. Changes reach every node
-within about ten seconds.
+profile and the cap admit it. It covers every row on Home and on library pages
+(`listHomeSections`, `getHomeSectionItems`, `getHomeLayout`,
+`listLibrarySections`, `getLibrarySectionItems`) except the viewer's own:
+Continue Watching, Next Up, Next in Series, Returning Shows, Watchlist,
+Favorites, and personal collection rows. It also covers Jellyfin
+`/Items/Latest`, which Jellyfin clients build their home rails from. The
+library grid and other browse reads, search, Explore all, item detail, and
+playback ignore it. A profile's title allowances do not lift a title past the
+cap. Changes reach every node within about ten seconds.

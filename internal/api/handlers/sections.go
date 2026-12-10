@@ -60,7 +60,8 @@ type SectionHandler struct {
 		RefreshConfig(context.Context, json.RawMessage)
 	}
 	// HomeMaturityCap reads the server's home maturity cap, which the Home
-	// row reads apply (see sections.WithHomeMaturityCap). Nil caps nothing.
+	// and library page row reads apply (see sections.WithHomeMaturityCap).
+	// Nil caps nothing.
 	HomeMaturityCap HomeMaturityCapReader
 }
 
@@ -70,9 +71,9 @@ type HomeMaturityCapReader interface {
 	HomeMaturityCap(context.Context) access.HomeMaturityCap
 }
 
-// withHomeMaturityCap marks ctx as a Home row read under the server's home
-// maturity cap. Only the Home row reads call it; Explore all and library
-// pages read rows uncapped.
+// withHomeMaturityCap marks ctx as a Home or library page row read under the
+// server's home maturity cap. Only those row reads call it; Explore all,
+// browse and search read uncapped.
 func (h *SectionHandler) withHomeMaturityCap(ctx context.Context) context.Context {
 	if h.HomeMaturityCap == nil {
 		return ctx

@@ -222,6 +222,7 @@ func (h *SectionHandler) LibrarySections(ctx context.Context, libraryID int, vie
 // librarySections is LibrarySections. With keepEmptyRows, it answers sections
 // with no items, other than an off-season seasonal row, as v1 always has.
 func (h *SectionHandler) librarySections(ctx context.Context, libraryID int, viewer SectionViewer, keepEmptyRows bool) (SectionsView, error) {
+	ctx = h.withHomeMaturityCap(ctx)
 	if err := h.requireViewableLibrary(ctx, libraryID); err != nil {
 		return SectionsView{}, err
 	}
@@ -253,6 +254,7 @@ func (h *SectionHandler) LibrarySectionItems(ctx context.Context, libraryID int,
 // section whose items cannot be fetched answers with no items, as the frozen
 // v1 endpoint always has.
 func (h *SectionHandler) librarySectionItems(ctx context.Context, libraryID int, sectionID string, viewer SectionViewer, emptyOnFetchError bool) (SectionView, error) {
+	ctx = h.withHomeMaturityCap(ctx)
 	if err := h.requireViewableLibrary(ctx, libraryID); err != nil {
 		return SectionView{}, err
 	}

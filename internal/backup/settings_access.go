@@ -60,7 +60,7 @@ var accessSettings = func() map[string]widerFunc {
 			}
 			return allow(restored) && !allow(live)
 		},
-		// What every profile's home rows show.
+		// What every profile's home and library page rows show.
 		config.AccessHomeMaxContentRatingSettingKey: looserHomeCeiling,
 		config.AccessHomeHideUnratedSettingKey:      off,
 		// Where this server's traffic and trust reach.

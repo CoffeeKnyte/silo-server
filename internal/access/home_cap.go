@@ -1,10 +1,10 @@
 package access
 
 // HomeMaturityCap is the server-wide maturity ceiling on the rows of the home
-// screen (config.AccessHomeMaxContentRatingSettingKey and
+// screen and of library pages (config.AccessHomeMaxContentRatingSettingKey and
 // config.AccessHomeHideUnratedSettingKey). It narrows what discovery rows show
-// without hiding anything from search, library pages or item detail, which a
-// profile's MaturityLimits would. The zero value caps nothing.
+// without hiding anything from search, the library grid or item detail, which
+// a profile's MaturityLimits would. The zero value caps nothing.
 type HomeMaturityCap struct {
 	// MaxContentRating is the ceiling home rows apply ("PG-13", "TV-14",
 	// "FSK 12"), resolved the way a profile's max_content_rating is. Only ""

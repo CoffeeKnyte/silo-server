@@ -95,12 +95,12 @@ const (
 )
 
 // AccessHomeMaxContentRatingSettingKey caps what the rows of the home screen
-// show, for every profile: a content rating ("PG-13", "TV-14") read the way a
-// profile's max_content_rating is, so any rating system Silo recognizes
-// works. Empty, the default, caps nothing. Search, library pages, item
-// detail and playback are not affected, and neither are the viewer's own
-// rows (Continue Watching, Next Up, Watchlist, Favorites, personal
-// collections). See access.HomeMaturityCap.
+// and of library pages show, for every profile: a content rating ("PG-13",
+// "TV-14") read the way a profile's max_content_rating is, so any rating
+// system Silo recognizes works. Empty, the default, caps nothing. The library
+// grid, search, Explore all, item detail and playback are not affected, and
+// neither are the viewer's own rows (Continue Watching, Next Up, Watchlist,
+// Favorites, personal collections). See access.HomeMaturityCap.
 const AccessHomeMaxContentRatingSettingKey = "access.home_max_content_rating"
 
 // AccessHomeHideUnratedSettingKey also keeps titles with no rating out of the
